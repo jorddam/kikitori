@@ -34,6 +34,29 @@
   .pc.on b { color: var(--ok); } .pc.on .dot { background: var(--ok); box-shadow: 0 0 .5rem var(--ok); }
   .pc.off b { color: var(--warn); }
   .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  a.btn { display: inline-block; background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .45rem .8rem; color: inherit; text-decoration: none; }
+  button:disabled { opacity: .5; cursor: default; }
+
+  /* YouTube feed */
+  .yth { font-size: 1.05rem; margin: .8rem 0 .3rem; font-weight: 600; line-height: 1.5; }
+  .ytbar { display: grid; gap: .5rem; margin-bottom: .5rem; }
+  .banner { background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; padding: .55rem .8rem; margin: .5rem 0; }
+  .banner[hidden] { display: none; }
+  .chans { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; padding: .8rem; margin: .5rem 0 1rem; max-height: 50vh; overflow: auto; }
+  .chan { display: inline-flex; align-items: center; gap: .4rem; margin: 0 .35rem .35rem 0; padding: .25rem .6rem .25rem .3rem; border-radius: 2rem; font-size: .85rem; opacity: .5; background: var(--bg); }
+  .chan.on { opacity: 1; background: var(--bg); color: var(--text); border-color: var(--ok); }
+  .chan img { width: 1.5rem; height: 1.5rem; border-radius: 50%; }
+  .feed { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); margin-top: .8rem; }
+  .vcard { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; overflow: hidden; display: flex; flex-direction: column; }
+  .vcard.seen .thumb img { opacity: .5; }
+  .vcard .thumb { position: relative; padding: 0; border: 0; border-radius: 0; background: #000; display: block; width: 100%; }
+  .vcard .thumb img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
+  .vcard .dur { position: absolute; right: .4rem; bottom: .4rem; background: rgba(0,0,0,.8); border-radius: .3rem; padding: 0 .35rem; font-size: .75rem; font-variant-numeric: tabular-nums; }
+  .vcard .t { padding: .6rem .8rem .2rem; font-size: .95rem; line-height: 1.45; }
+  .vcard .m { padding: 0 .8rem .5rem; color: var(--dim); font-size: .8rem; line-height: 1.7; }
+  .vcard .acts { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0 .8rem .8rem; margin-top: auto; font-size: .85rem; }
+  .badge.good { color: var(--ok); border-color: var(--ok); } .badge.wait { color: var(--accent); border-color: var(--accent); } .badge.bad { color: var(--warn); border-color: var(--warn); }
+  .preview .video { max-height: 60vh; }
 
   /* library */
   .add { display: flex; gap: .5rem; margin-bottom: .4rem; }
@@ -52,7 +75,7 @@
 
   /* settings */
   .form label { display: block; margin: 1rem 0 .3rem; color: var(--dim); font-size: .85rem; }
-  .form input[type=password] { width: 100%; }
+  .form input[type=password], .form input[type=text] { width: 100%; }
   .form h2 { font-size: .95rem; margin: 1.8rem 0 .2rem; }
   .step { min-width: 6.5rem; text-align: center; font-variant-numeric: tabular-nums; }
 
@@ -100,6 +123,7 @@
   <h1>聞き取り <small>2 · test build</small></h1>
   <span class="sp"></span>
   <button id="navLib">Library</button>
+  <button id="navYt">YouTube</button>
   <button id="navSet">Settings</button>
 </header>
 <main id="view"></main>
@@ -113,6 +137,7 @@
 //   Store   settings on this device, and the GitHub repository that holds captions and progress
 //   Dict    word look-up and furigana, using the ereader's dictionary files on the same site
 //   Player  mountPlayer(container, item, hooks): the video, the lines, the controls
+//   Yt*     the YouTube subscriptions feed: sign-in, API, caches, and its tab (self-contained but for a three-function bridge)
 //   Views   library, settings, and the routing between them
 // ===========================================================================
 
@@ -498,6 +523,475 @@ function mountPlayer(container, item, hooks = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// YouTube subscriptions feed: the newest uploads from the channels the signed-in Google account subscribes to.
+// Read-only. Everything runs in this page: Google's sign-in gives a one-hour token, and the YouTube Data API is
+// called directly. Nothing here knows about the rest of the app except the three bridge functions further down,
+// so the block can be copied into another app on this site (the ereader) with a new bridge.
+//   YtAuth   sign-in and the token (memory and this tab's session only; never localStorage, never the repository)
+//   ytCall   one wrapper for the API: token, errors, one retry, quota count
+//   YtSubs   the subscription list, kept for a day
+//   YtFeed   recent uploads per channel, details for new videos, merged and trimmed to 30 days
+//   YtPrefs  channel on/off, Hide Shorts, filters and watched marks; synced through the library repository
+// ---------------------------------------------------------------------------
+const YT_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
+const YK = { client: "kikitori.yt.clientId", token: "kikitori.yt.token", subs: "kikitori.yt.subs", feed: "kikitori.yt.feed",
+             prefs: "kikitori.yt.prefs", quota: "kikitori.yt.quota" };
+const YT_RETRY_MS = window.K2_YT_RETRY_MS || 2000, DAY = 864e5;
+const SS = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+const YtAuth = {
+  tokenClient: null, forId: "", token: null, waiting: null, loading: null,
+  clientId() { return LS.get(YK.client, ""); },
+  load() {                                          // Google Identity Services, once
+    if (this.loading) return this.loading;
+    const usable = () => !!(window.google && google.accounts && google.accounts.oauth2);
+    this.loading = new Promise((resolve, reject) => {
+      if (usable()) return resolve();
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+      s.onload = () => usable() ? resolve() : reject(new Error("Google's sign-in library loaded but cannot be used."));
+      s.onerror = () => { this.loading = null; reject(new Error("Google's sign-in library could not be loaded. Check the connection or a content blocker.")); };
+      document.head.append(s);
+    });
+    return this.loading;
+  },
+  // Has to finish before the tap that signs in: a popup only opens from inside the tap itself, so nothing may be awaited there.
+  async prepare() {
+    const id = this.clientId();
+    if (!id) throw new Error("no-client");
+    await this.load();
+    if (this.tokenClient && this.forId === id) return;
+    this.tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: id, scope: YT_SCOPE,
+      callback: resp => {
+        const w = this.waiting; this.waiting = null;
+        if (!resp || resp.error || !resp.access_token) { if (w) w.reject({ kind: "signin", type: (resp && resp.error) || "unknown" }); return; }
+        this.token = { access_token: resp.access_token, expires_at: Date.now() + (Number(resp.expires_in || 3600) - 60) * 1000 };   // a minute early
+        SS.set(YK.token, this.token);
+        if (w) w.resolve(this.token);
+      },
+      error_callback: err => { const w = this.waiting; this.waiting = null; if (w) w.reject({ kind: "signin", type: (err && err.type) || "unknown" }); },
+    });
+    this.forId = id;
+  },
+  ready() { return !!this.tokenClient && this.forId === this.clientId(); },
+  valid() { if (!this.token) this.token = SS.get(YK.token); return !!this.token && Date.now() < this.token.expires_at; },
+  signIn() {                                        // call only from a tap, after prepare()
+    return new Promise((resolve, reject) => {
+      if (!this.ready()) return reject({ kind: "signin", type: "not_ready" });
+      this.waiting = { resolve, reject };
+      this.tokenClient.requestAccessToken({ prompt: "" });
+    });
+  },
+  clear() { this.token = null; SS.set(YK.token, null); },
+  signOut() { const t = this.token || SS.get(YK.token); this.clear(); try { if (t && window.google) google.accounts.oauth2.revoke(t.access_token, () => {}); } catch {} },
+};
+
+// The API's daily quota (10,000 units) resets at midnight Pacific time; every call here costs 1.
+const Quota = {
+  day() { try { return new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }); } catch { return new Date().toISOString().slice(0, 10); } },
+  used() { const q = LS.get(YK.quota, null); return q && q.day === this.day() ? q.used : 0; },
+  add(n) { LS.set(YK.quota, { day: this.day(), used: this.used() + n }); },
+};
+// Errors are plain objects: {kind: "auth"} (sign in again), {kind: "net"} (offline), {kind: "api", status, reason}.
+async function ytCall(path, params, retry = true) {
+  if (!YtAuth.valid()) throw { kind: "auth" };
+  const url = new URL("https://www.googleapis.com/youtube/v3/" + path);
+  for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, v);
+  let res;
+  try { res = await fetch(url, { headers: { Authorization: "Bearer " + YtAuth.token.access_token } }); }
+  catch { throw { kind: "net" }; }
+  Quota.add(1);
+  if (res.ok) return res.json();
+  const body = await res.json().catch(() => ({}));
+  const reason = (body && body.error && body.error.errors && body.error.errors[0] && body.error.errors[0].reason) || "";
+  if (res.status === 401) { YtAuth.clear(); throw { kind: "auth" }; }
+  if ((res.status === 429 || res.status >= 500) && retry) { await new Promise(r => setTimeout(r, YT_RETRY_MS)); return ytCall(path, params, false); }
+  throw { kind: "api", status: res.status, reason };
+}
+async function pool(items, limit, worker) {         // at most `limit` at a time
+  const out = new Array(items.length); let next = 0;
+  const run = async () => { while (next < items.length) { const i = next++; out[i] = await worker(items[i]).catch(e => ({ error: e })); } };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return out;
+}
+function isoSeconds(d) { const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(d || ""); return m ? (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) : 0; }
+
+const YtPrefs = {
+  dirty: false, busy: false, timer: 0,
+  get() { const p = LS.get(YK.prefs, null) || {};
+    return { hideShorts: p.hideShorts !== false, onlyUnwatched: !!p.onlyUnwatched, length: p.length || "any", optsAt: p.optsAt || 0,
+             channels: p.channels || {}, watched: p.watched || {} }; },
+  save(p) { LS.set(YK.prefs, p); this.dirty = true; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 4000); },
+  enabled(id, p) { const c = (p || this.get()).channels[id]; return !c || c.enabled !== false; },
+  watched(id, p) { return ((p || this.get()).watched[id] || 0) > 0; },
+  setOpt(k, v) { const p = this.get(); p[k] = v; p.optsAt = Date.now(); this.save(p); },
+  setChannel(id, enabled) { const p = this.get(); p.channels[id] = { enabled, at: Date.now() }; this.save(p); },
+  setWatched(id, yes) { const p = this.get(); p.watched[id] = yes ? Date.now() : -Date.now(); this.save(p); },   // a minus sign records "unmarked", so the newest choice wins on every device
+  merge(remote) {
+    const p = this.get(); let changed = false;
+    if (remote) {
+      if ((remote.optsAt || 0) > p.optsAt) { p.hideShorts = remote.hideShorts !== false; p.onlyUnwatched = !!remote.onlyUnwatched; p.length = remote.length || "any"; p.optsAt = remote.optsAt; changed = true; }
+      for (const [id, c] of Object.entries(remote.channels || {})) if (!p.channels[id] || (c.at || 0) > (p.channels[id].at || 0)) { p.channels[id] = c; changed = true; }
+      for (const [id, t] of Object.entries(remote.watched || {})) if (!(id in p.watched) || Math.abs(t) > Math.abs(p.watched[id])) { p.watched[id] = t; changed = true; }
+    }
+    const old = Date.now() - 90 * DAY;
+    for (const id in p.watched) if (Math.abs(p.watched[id]) < old) { delete p.watched[id]; changed = true; }
+    if (changed) LS.set(YK.prefs, p);
+    return p;
+  },
+  async pull() {                                    // also brings the client ID to a device that does not have it yet (it is not a secret)
+    try { const m = await ghMeta("state/youtube.json"); if (m) { this.merge(m.json.prefs); if (m.json.clientId && !LS.get(YK.client, "")) LS.set(YK.client, m.json.clientId); } return true; }
+    catch { return false; }
+  },
+  async push() {
+    if (!this.dirty || this.busy || !token().value) return;
+    this.busy = true;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const m = await ghMeta("state/youtube.json"), prefs = this.merge(m ? m.json.prefs : null);
+        const body = { v: 1, clientId: LS.get(YK.client, "") || (m && m.json.clientId) || "", prefs };
+        if (m && m.json.clientId === body.clientId && JSON.stringify(m.json.prefs) === JSON.stringify(prefs)) { this.dirty = false; break; }
+        if (await ghPut("state/youtube.json", body, m ? m.sha : null, "YouTube feed settings from " + DEVICE)) { this.dirty = false; break; }
+      }
+    } catch {} finally { this.busy = false; }
+  },
+};
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") YtPrefs.push(); });
+
+const YtSubs = {
+  cached() { const s = LS.get(YK.subs, null); return s && Array.isArray(s.channels) ? s : null; },
+  save(s) { LS.set(YK.subs, s); },
+  async get(force) {
+    const old = this.cached();
+    if (old && !force && Date.now() - old.fetchedAt < DAY) return old;
+    const chans = []; let pageToken, pages = 0;
+    do {
+      const d = await ytCall("subscriptions", { part: "snippet", mine: "true", maxResults: 50, order: "alphabetical", pageToken,
+        fields: "nextPageToken,items(snippet(title,resourceId/channelId,thumbnails/default/url))" });
+      for (const it of d.items || []) {
+        const sn = it.snippet || {}, id = sn.resourceId && sn.resourceId.channelId;
+        if (id && id.startsWith("UC")) chans.push({ id, title: sn.title || id, thumb: (sn.thumbnails && sn.thumbnails.default && sn.thumbnails.default.url) || "" });
+      }
+      pageToken = d.nextPageToken;
+    } while (pageToken && ++pages < 40);
+    const prev = new Map((old ? old.channels : []).map(c => [c.id, c]));
+    for (const c of chans) { const p = prev.get(c.id); if (p) { c.newestAt = p.newestAt; c.polledAt = p.polledAt; } }   // whether a channel has Shorts is checked afresh each day
+    const s = { fetchedAt: Date.now(), channels: chans, shortsApi: old && old.shortsApi === false && Date.now() - (old.shortsApiAt || 0) < 7 * DAY ? false : undefined, shortsApiAt: old ? old.shortsApiAt : 0 };
+    this.save(s);
+    return s;
+  },
+};
+
+// Shorts: the API has no "is a Short" field. Every channel has a hidden Shorts-only playlist ("UUSH" + the channel ID
+// without its "UC"), so with Hide Shorts on, that list is fetched beside the uploads and its videos are marked. This keeps
+// finished live streams in the feed, which the long-form-only playlist ("UULF") would drop. A channel with no Shorts
+// answers 404 and is not asked again that day. If every channel answers 404, the prefix is taken to be unsupported and
+// the feed falls back to hiding videos of three minutes or less.
+const YT_STOP = e => e.kind === "auth" || e.kind === "net" || (e.kind === "api" && (e.reason === "quotaExceeded" || e.reason === "dailyLimitExceeded" || e.reason === "accessNotConfigured" || e.reason === "insufficientPermissions"));
+const YtFeed = {
+  busy: null,
+  cached() { const f = LS.get(YK.feed, null); return f && f.videos && typeof f.videos === "object" ? f : { fetchedAt: 0, videos: {} }; },
+  save(f) { LS.set(YK.feed, f); },
+  refresh(forceSubs) { if (!this.busy) this.busy = this.run(forceSubs).finally(() => { this.busy = null; }); return this.busy; },
+  async run(forceSubs) {                            // -> {stopped: error or null, failed: channels with an error, calls}
+    const before = Quota.used(), prefs = YtPrefs.get(), now = Date.now();
+    const subs = await YtSubs.get(forceSubs), feed = this.cached();
+    const on = subs.channels.filter(c => YtPrefs.enabled(c.id, prefs));
+    // a channel silent for two months is asked once a day
+    const due = on.filter(c => !(c.newestAt && now - c.newestAt > 60 * DAY && c.polledAt && now - c.polledAt < DAY));
+    const wantShorts = prefs.hideShorts && subs.shortsApi !== false;
+    const FIELDS = "items(snippet(title,channelTitle,thumbnails/medium/url),contentDetails(videoId,videoPublishedAt))";
+    let stopped = null, asked = 0, missing = 0;
+    const got = await pool(due, 6, async ch => {
+      if (stopped) return null;
+      try {
+        const up = await ytCall("playlistItems", { part: "snippet,contentDetails", playlistId: "UU" + ch.id.slice(2), maxResults: wantShorts ? 25 : 12, fields: FIELDS });
+        let shorts = null;
+        if (wantShorts && ch.shortsOk === false) shorts = new Set();
+        else if (wantShorts) {
+          asked++;
+          try {
+            const sh = await ytCall("playlistItems", { part: "contentDetails", playlistId: "UUSH" + ch.id.slice(2), maxResults: 25, fields: "items(contentDetails/videoId)" });
+            shorts = new Set((sh.items || []).map(x => x.contentDetails && x.contentDetails.videoId)); ch.shortsOk = true;
+          } catch (e) {
+            if (YT_STOP(e)) throw e;
+            if (e.kind === "api" && e.status === 404) { ch.shortsOk = false; missing++; shorts = new Set(); }
+          }
+        }
+        ch.lastError = null; ch.polledAt = now;
+        return { ch, items: up.items || [], shorts };
+      } catch (e) {
+        if (YT_STOP(e)) { stopped = stopped || e; return null; }
+        ch.lastError = e.kind === "api" && e.status === 404 ? "no uploads found" : (e.reason || "error " + (e.status || "")); ch.polledAt = now;
+        return null;
+      }
+    });
+    const unsupported = asked >= 5 && missing === asked;
+    if (unsupported) { subs.shortsApi = false; subs.shortsApiAt = now; for (const c of subs.channels) delete c.shortsOk; }
+
+    const cutoff = now - 30 * DAY, fresh = {};
+    // a video found to be removed or private stays in its channel's list, so it is remembered for a day instead of being asked about on every refresh
+    const gone = feed.gone || (feed.gone = {});
+    for (const id in gone) if (now - gone[id] > DAY) delete gone[id];
+    for (const r of got) {
+      if (!r || r.error) continue;
+      let newest = 0;
+      for (const it of r.items) {
+        const cd = it.contentDetails || {}, sn = it.snippet || {};
+        if (!cd.videoId || !cd.videoPublishedAt) continue;                       // removed or private
+        const at = Date.parse(cd.videoPublishedAt); newest = Math.max(newest, at);
+        if (at < cutoff || gone[cd.videoId]) continue;
+        fresh[cd.videoId] = { id: cd.videoId, channelId: r.ch.id, channelTitle: sn.channelTitle || r.ch.title, title: sn.title || "",
+          thumb: (sn.thumbnails && sn.thumbnails.medium && sn.thumbnails.medium.url) || `https://i.ytimg.com/vi/${cd.videoId}/mqdefault.jpg`,
+          publishedAt: cd.videoPublishedAt, short: r.shorts && !unsupported ? r.shorts.has(cd.videoId) : null };
+      }
+      if (newest) r.ch.newestAt = newest;
+    }
+    for (const [id, f] of Object.entries(fresh)) {
+      const old = feed.videos[id] || {};
+      feed.videos[id] = { ...old, ...f, short: f.short == null ? (old.short == null ? null : old.short) : f.short };
+    }
+    // details for videos not seen before, and again for anything that was live or upcoming last time
+    const need = Object.values(feed.videos).filter(v => v.durationSec == null || (v.live && v.live !== "none")).map(v => v.id);
+    for (let i = 0; i < need.length && !stopped; i += 50) {
+      const ids = need.slice(i, i + 50);
+      try {
+        const d = await ytCall("videos", { part: "snippet,contentDetails,status", id: ids.join(","),
+          fields: "items(id,snippet(liveBroadcastContent,defaultAudioLanguage),contentDetails/duration,status(embeddable,privacyStatus))" });
+        const by = new Map((d.items || []).map(v => [v.id, v]));
+        for (const id of ids) {
+          const x = by.get(id), v = feed.videos[id];
+          if (!x || (x.status && x.status.privacyStatus && x.status.privacyStatus !== "public")) { delete feed.videos[id]; gone[id] = now; continue; }   // gone or not public
+          v.durationSec = isoSeconds(x.contentDetails && x.contentDetails.duration);
+          v.embeddable = !(x.status && x.status.embeddable === false);
+          v.live = (x.snippet && x.snippet.liveBroadcastContent) || "none";
+          v.audioLang = (x.snippet && x.snippet.defaultAudioLanguage) || null;
+        }
+      } catch (e) { if (YT_STOP(e)) stopped = e; }
+    }
+    for (const id in feed.videos) if (Date.parse(feed.videos[id].publishedAt) < cutoff) delete feed.videos[id];
+    const keep = Object.values(feed.videos).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, 600);
+    feed.videos = Object.fromEntries(keep.map(v => [v.id, v]));
+    feed.fetchedAt = now;
+    this.save(feed); YtSubs.save(subs);
+    return { stopped, failed: on.filter(c => c.lastError).length, calls: Quota.used() - before };
+  },
+  drop(id) { const f = this.cached(); if (f.videos[id]) { delete f.videos[id]; (f.gone || (f.gone = {}))[id] = Date.now(); this.save(f); } },
+  patch(id, fields) { const f = this.cached(); if (f.videos[id]) { Object.assign(f.videos[id], fields); this.save(f); } },
+  visible(prefs) {                                  // what the tab lists, newest first; filters cost no quota
+    const lim = { any: [0, Infinity], short: [0, 1200], mid: [1200, 3600], long: [3600, Infinity] }[prefs.length] || [0, Infinity];
+    return Object.values(this.cached().videos).filter(v => {
+      if (v.durationSec == null || !YtPrefs.enabled(v.channelId, prefs)) return false;
+      const live = v.live && v.live !== "none";
+      if (prefs.hideShorts && !live && (v.short === true || (v.short == null && v.durationSec <= 180))) return false;
+      if (prefs.onlyUnwatched && YtPrefs.watched(v.id, prefs)) return false;
+      if (prefs.length !== "any" && (live || v.durationSec < lim[0] || v.durationSec >= lim[1])) return false;
+      return true;
+    }).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  },
+};
+function ytProblem(e) {                             // one plain sentence for the banner
+  if (!e) return "";
+  if (e.kind === "signin") return ({
+    popup_failed_to_open: "The sign-in window was blocked. Tap Connect to sign in.",
+    popup_closed: "Sign-in was not finished. If Google showed an error page: \"origin_mismatch\" means " + location.origin + " is missing from the client's Authorized JavaScript origins, and \"access_denied\" means your Google account is not on the Test users list.",
+    access_denied: "Google did not grant access. Tap Connect and allow the read-only YouTube permission.",
+    not_ready: "Google's sign-in is still loading. Try again in a moment.",
+  })[e.type] || "Sign-in did not work (" + e.type + "). Tap Connect to try again.";
+  if (e.kind === "auth") return "The YouTube connection has run out (it lasts about an hour). Tap Reconnect. The saved feed is still shown.";
+  if (e.kind === "net") return "Offline, showing the saved feed.";
+  if (e.kind === "api") {
+    if (e.reason === "quotaExceeded" || e.reason === "dailyLimitExceeded") return "Today's YouTube quota is used up. It resets at midnight Pacific time.";
+    if (e.reason === "accessNotConfigured") return "YouTube Data API v3 is not turned on for your Google Cloud project. Turn it on under APIs & Services, Library.";
+    if (e.reason === "insufficientPermissions") return "Google signed you in without the YouTube permission. Disconnect in Settings, then connect again and allow it.";
+    return "YouTube answered with an error (" + e.status + (e.reason ? ", " + e.reason : "") + "). The saved feed is still shown.";
+  }
+  return String(e.message || e);
+}
+
+// The bridge: the only three places the feed touches the rest of this app.
+async function libraryState() {                     // what the library already holds or is working on
+  try {
+    const [index, inbox, status] = await Promise.all([ghRaw("index.json"), ghDir("inbox"), ghMeta("status.json").catch(() => null)]);
+    return { have: new Set((index.items || []).map(it => it.id)), waiting: new Set(inbox.filter(n => n.endsWith(".json")).map(n => n.slice(0, -5))),
+             reqs: (status && status.json && status.json.requests) || {} };
+  } catch { return null; }
+}
+async function addToLibrary(v) {                    // the same request a pasted link makes, with what the feed already knows
+  return ghPut("inbox/" + v.id + ".json", { youtube: v.id, url: "https://youtu.be/" + v.id, requested: new Date().toISOString(), device: DEVICE,
+    title: v.title || "", channel: v.channelTitle || "", duration_s: v.durationSec || 0, source: "youtube-feed" }, null, "Request " + v.id);
+}
+function openInPlayer(id, inLibrary) { location.hash = (inLibrary ? "#/play/" : "#/watch/") + id; }
+
+function addButton(v, lib, onDone, onProblem) {      // "Add to library", asking twice for anything over two hours
+  let armed = false;
+  const label = () => "Add to library" + (v.durationSec ? " · " + clock(v.durationSec * 1000) : "");
+  const b = h("button", { class: "addlib", onclick: async () => {
+    if (!token().value) return onProblem("Connect the library in Settings first.");
+    if (v.durationSec > 7200 && !armed) { armed = true; b.textContent = "This one is " + clock(v.durationSec * 1000) + " long. Tap again to add it"; return; }
+    b.disabled = true; b.textContent = "Sending…";
+    try { await addToLibrary(v); if (lib) lib.waiting.add(v.id); onDone(); }
+    catch (e) { b.disabled = false; armed = false; b.textContent = label(); onProblem(String(e.message || e)); }
+  } }, label());
+  return b;
+}
+function libraryBadge(id, lib) {
+  if (!lib) return null;
+  if (lib.have.has(id)) return h("span", { class: "badge good" }, "In library");
+  const r = lib.reqs[id];
+  if (lib.waiting.has(id)) return h("span", { class: "badge wait" }, r && r.state === "running" ? "Working: " + (r.detail || "") : "Waiting for the PC");
+  if (r && r.state === "error") return h("span", { class: "badge bad" }, "Failed on the PC");
+  return null;
+}
+
+async function showYouTube() {
+  const box = h("div", { class: "wrap" });
+  show(box);
+  let alive = true, timer = 0, lib = null, problem = "", info = "", shownCount = 120, openChannels = false;
+  leaveView = () => { alive = false; clearTimeout(timer); YtPrefs.push(); };
+  if (!YtAuth.clientId()) {
+    box.replaceChildren(h("p", { class: "note" }, "Looking for your YouTube set-up…"));
+    await YtPrefs.pull();
+    if (!alive) return;
+    if (!YtAuth.clientId()) {
+      box.replaceChildren(h("h2", { class: "yth" }, "YouTube subscriptions"),
+        h("p", { class: "note" }, "This tab lists the newest videos from the channels you subscribe to on YouTube, so you can play one or send it to the PC for captions. ",
+          "It needs a Google client ID, which you make once (about 20 minutes, free; the steps are in the README, Part G) and paste into Settings. Other devices then pick it up from the library."),
+        h("button", { onclick: () => { location.hash = "#/settings"; } }, "Open Settings"));
+      return;
+    }
+  }
+  const banner = h("p", { class: "note banner" }), bar = h("div", { class: "ytbar" }), chans = h("div", {}), grid = h("div", { class: "feed" }), more = h("div", { class: "row", style: "justify-content:center;margin:1rem 0" });
+  box.replaceChildren(bar, banner, chans, grid, more);
+
+  const connect = async () => {
+    problem = ""; info = "";
+    try { await YtAuth.signIn(); draw(); await refresh(false); }
+    catch (e) { problem = ytProblem(e); draw(); }
+  };
+  const refresh = async forceSubs => {
+    if (!YtAuth.valid()) { problem = ytProblem({ kind: "auth" }); draw(); return; }
+    problem = ""; info = "Refreshing…"; draw();
+    try {
+      const r = await YtFeed.refresh(forceSubs);
+      if (!alive) return;
+      info = "";
+      if (r.stopped) problem = ytProblem(r.stopped);
+      else if (r.failed) info = r.failed + (r.failed === 1 ? " channel" : " channels") + " could not be read this time; the rest are up to date. Open Channels to see which.";
+    } catch (e) { if (!alive) return; info = ""; problem = ytProblem(e); }
+    draw();
+  };
+  const watchLib = () => {                           // while something is waiting on the PC, look again every half minute
+    clearTimeout(timer);
+    if (lib && [...lib.waiting].some(id => !lib.have.has(id))) timer = setTimeout(async () => { const l = await libraryState(); if (alive && l) { lib = l; draw(); } }, 30000);
+  };
+  function draw() {
+    if (!alive) return;
+    const prefs = YtPrefs.get(), feed = YtFeed.cached(), subs = YtSubs.cached(), ok = YtAuth.valid(), busy = !!YtFeed.busy;
+    const bConn = h("button", { class: ok ? "" : "on", onclick: connect }, ok ? "Connected" : (feed.fetchedAt ? "Reconnect" : "Connect"));
+    bConn.disabled = ok || !YtAuth.ready();
+    const bRef = h("button", { onclick: () => refresh(false) }, busy ? "Refreshing…" : "Refresh");
+    bRef.disabled = busy || !ok;
+    const tog = (label, on, flip) => h("button", { class: on ? "on" : "", "aria-pressed": on ? "true" : "false", onclick: () => { flip(!on); draw(); } }, label);
+    const len = h("select", { "aria-label": "length", onchange: () => { YtPrefs.setOpt("length", len.value); shownCount = 120; draw(); } },
+      [["any", "Any length"], ["short", "Under 20 min"], ["mid", "20 to 60 min"], ["long", "Over an hour"]].map(([v, t]) => h("option", { value: v, selected: v === prefs.length ? "" : null }, t)));
+    const nOn = subs ? subs.channels.filter(c => YtPrefs.enabled(c.id, prefs)).length : 0;
+    bar.replaceChildren(
+      h("div", { class: "row" }, bConn, bRef, h("span", { class: "note" }, (feed.fetchedAt ? "Updated " + ago(new Date(feed.fetchedAt).toISOString()) + " · " : "") + "Quota used today: " + Quota.used().toLocaleString("en-US") + " of 10,000")),
+      h("div", { class: "row" }, tog("Hide Shorts", prefs.hideShorts, v => YtPrefs.setOpt("hideShorts", v)), tog("Unwatched only", prefs.onlyUnwatched, v => YtPrefs.setOpt("onlyUnwatched", v)), len,
+        subs ? h("button", { class: openChannels ? "on" : "", onclick: () => { openChannels = !openChannels; draw(); } }, "Channels (" + nOn + " of " + subs.channels.length + ")") : null));
+    banner.textContent = problem || info || (!ok && !YtAuth.ready() ? "Loading Google's sign-in…" : !ok && !feed.fetchedAt ? "Tap Connect to sign in to Google and load your subscriptions. Access is read-only." : "");
+    banner.className = "note banner" + (problem ? " err" : "");
+    banner.hidden = !banner.textContent;
+
+    if (openChannels && subs) {
+      const cost = nOn * (prefs.hideShorts && subs.shortsApi !== false ? 2 : 1) + 5;
+      chans.replaceChildren(h("div", { class: "chans" },
+        h("p", { class: "note", style: "margin:0 0 .4rem" }, "Channels that are off are left out of the feed and cost nothing. A full refresh now uses up to about " + cost.toLocaleString("en-US") + " quota units.",
+          cost > 1000 ? h("b", { class: "err" }, " That is more than a tenth of the day's quota: turning some channels off will help.") : null),
+        h("div", { class: "row", style: "margin-bottom:.5rem" },
+          h("button", { onclick: () => { for (const c of subs.channels) if (!YtPrefs.enabled(c.id)) YtPrefs.setChannel(c.id, true); draw(); } }, "All on"),
+          h("button", { onclick: () => { for (const c of subs.channels) if (YtPrefs.enabled(c.id)) YtPrefs.setChannel(c.id, false); draw(); } }, "All off"),
+          h("button", { onclick: () => refresh(true) }, "Reload the list from YouTube")),
+        subs.channels.map(c => { const on = YtPrefs.enabled(c.id, prefs);
+          return h("button", { class: "chan" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", onclick: () => { YtPrefs.setChannel(c.id, !on); draw(); } },
+            c.thumb ? h("img", { src: c.thumb, alt: "", loading: "lazy" }) : null, h("span", {}, c.title), c.lastError ? h("span", { class: "err" }, " (" + c.lastError + ")") : null); })));
+    } else chans.replaceChildren();
+
+    const list = YtFeed.visible(prefs);
+    grid.replaceChildren(...list.slice(0, shownCount).map(v => {
+      const inLib = !!(lib && lib.have.has(v.id)), waiting = !!(lib && lib.waiting.has(v.id)), live = v.live && v.live !== "none", seen = YtPrefs.watched(v.id, prefs);
+      const play = () => { YtPrefs.setWatched(v.id, true); openInPlayer(v.id, inLib); };
+      const tube = h("a", { class: "btn", href: "https://www.youtube.com/watch?v=" + v.id, target: "_blank", rel: "noopener" }, "Open on YouTube");
+      return h("div", { class: "vcard" + (seen ? " seen" : "") },
+        h("button", { class: "thumb", "aria-label": "Play " + v.title, onclick: v.embeddable === false ? () => { window.open("https://www.youtube.com/watch?v=" + v.id, "_blank", "noopener"); } : play },
+          h("img", { src: v.thumb, alt: "", loading: "lazy" }), live ? null : h("span", { class: "dur" }, clock(v.durationSec * 1000))),
+        h("div", { class: "t" }, v.title),
+        h("div", { class: "m" }, v.channelTitle, " · ", ago(v.publishedAt),
+          v.live === "live" ? h("span", { class: "badge bad" }, "LIVE") : v.live === "upcoming" ? h("span", { class: "badge" }, "Upcoming") : null,
+          seen ? h("span", { class: "badge" }, "Watched") : null, libraryBadge(v.id, lib)),
+        h("div", { class: "acts" },
+          v.embeddable === false ? tube : h("button", { onclick: play }, inLib ? "▶︎ Play with captions" : "▶︎ Play"),
+          !inLib && !waiting && !live && v.embeddable !== false ? addButton(v, lib, () => { draw(); watchLib(); }, m => { problem = m; draw(); }) : null,
+          h("button", { class: "plain", onclick: () => { YtPrefs.setWatched(v.id, !seen); draw(); } }, seen ? "Mark unwatched" : "Mark watched")));
+    }));
+    if (!list.length) grid.replaceChildren(h("p", { class: "note" }, !feed.fetchedAt ? "" : subs && !nOn ? "Every channel is turned off. Open Channels to turn some on."
+      : subs && !subs.channels.length ? "This Google account has no subscriptions." : "Nothing to show with these filters in the last 30 days."));
+    more.replaceChildren(list.length > shownCount ? h("button", { onclick: () => { shownCount += 120; draw(); } }, "Show more (" + (list.length - shownCount) + " left)") : "");
+  }
+  draw();                                           // the saved feed first, so the tab is never blank
+  YtPrefs.pull().then(() => draw());
+  libraryState().then(l => { if (l) { lib = l; draw(); watchLib(); } });
+  try { await YtAuth.prepare(); } catch (e) { if (alive) { problem = String(e.message || e); draw(); } return; }
+  if (!alive) return;
+  draw();
+  if (YtAuth.valid() && Date.now() - YtFeed.cached().fetchedAt > 30 * 60000) refresh(false);
+}
+
+// A feed video that has no captions yet: YouTube's own player, nothing over it, and the way to send it to the PC.
+async function showWatch(id) {
+  const v = YtFeed.cached().videos[id] || { id, title: "", channelTitle: "", durationSec: 0 };
+  const holder = h("div", {}), state = h("div", { class: "row" }), note = h("p", { class: "note" });
+  const box = h("div", { class: "wrap preview" }, h("div", { class: "video" }, holder), h("h2", { class: "yth" }, v.title || "YouTube video"),
+    h("p", { class: "note", style: "margin:.1rem 0 .6rem" }, [v.channelTitle, v.durationSec ? clock(v.durationSec * 1000) : ""].filter(Boolean).join(" · ")), state, note);
+  show(box);
+  let alive = true, timer = 0, player = null, lib = null, problem = "";
+  leaveView = () => { alive = false; clearTimeout(timer); try { if (player) player.destroy(); } catch {} YtPrefs.push(); };
+  YtPrefs.setWatched(id, true);
+  const tube = () => h("a", { class: "btn", href: "https://www.youtube.com/watch?v=" + id, target: "_blank", rel: "noopener" }, "Open on YouTube");
+  const draw = () => {
+    if (!alive) return;
+    const inLib = !!(lib && lib.have.has(id)), waiting = !!(lib && lib.waiting.has(id)), r = lib && lib.reqs[id], live = v.live && v.live !== "none";
+    state.replaceChildren(
+      inLib ? h("button", { class: "on", onclick: () => { location.hash = "#/play/" + id; } }, "Captions are ready: open with captions")
+        : waiting ? h("span", { class: "badge wait" }, r && r.state === "running" ? "The PC is working on it: " + (r.detail || "") : "Waiting for the PC")
+        : live ? h("span", { class: "note" }, "A live or upcoming video can be added once it has finished.")
+        : addButton(v, lib, () => { draw(); poll(); }, m => { problem = m; draw(); }),
+      tube(), h("button", { class: "plain", onclick: () => { location.hash = "#/youtube"; } }, "Back to the feed"));
+    note.textContent = problem || (inLib ? "" : waiting ? "This page checks every half minute and offers the captioned version when it is ready."
+      : "This is the plain video, without captions or look-up. Add it to the library and the PC will make the captions.");
+    note.className = "note" + (problem ? " err" : "");
+  };
+  const poll = () => { clearTimeout(timer); if (lib && lib.waiting.has(id) && !lib.have.has(id)) timer = setTimeout(async () => { const l = await libraryState(); if (alive && l) { lib = l; draw(); poll(); } }, 30000); };
+  draw();
+  libraryState().then(l => { if (l) { lib = l; draw(); poll(); } });
+  try { await loadYT(); } catch (e) { problem = String(e.message || e); draw(); return; }
+  if (!alive) return;
+  player = new YT.Player(holder, { videoId: id, width: "100%", height: "100%", playerVars: { playsinline: 1, rel: 0, origin: location.origin },
+    events: { onError: e => {
+      if (e.data === 101 || e.data === 150) { YtFeed.patch(id, { embeddable: false }); problem = "The uploader does not allow this video to play outside YouTube. Use Open on YouTube."; }
+      else if (e.data === 100) { YtFeed.drop(id); problem = "This video has been removed or made private."; }
+      else problem = "YouTube's player reported error " + e.data + ".";
+      draw();
+    } } });
+}
+window.__ytfeed = { YtAuth, YtSubs, YtFeed, YtPrefs, Quota };   // for automated checks
+
+// ---------------------------------------------------------------------------
 // Views
 // ---------------------------------------------------------------------------
 const STATE_TEXT = { queued: "Waiting for the PC", running: "Working", done: "Done", error: "Failed" };
@@ -529,7 +1023,7 @@ async function showLibrary() {
     const failed = Object.keys(reqs).filter(id => reqs[id].state === "error" && !have.has(id) && !waiting.includes(id));
     const pend = [...waiting, ...failed].map(id => { const r = reqs[id] || { state: "queued" };
       return h("div", { class: "pend" }, h("span", { class: "st" + (r.state === "error" ? " bad" : "") }, STATE_TEXT[r.state] || r.state),
-        h("span", {}, r.title || ("youtu.be/" + id)), h("span", { class: "u" }, [r.detail, r.updated ? ago(r.updated) : ""].filter(Boolean).join(" · "))); });
+        h("span", {}, r.title || (YtFeed.cached().videos[id] || {}).title || ("youtu.be/" + id)), h("span", { class: "u" }, [r.detail, r.updated ? ago(r.updated) : ""].filter(Boolean).join(" · "))); });
     const cards = (index.items || []).map(it => h("button", { class: "card", onclick: () => { location.hash = "#/play/" + it.id; } },
       h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
       h("div", { class: "t" }, it.title),
@@ -572,6 +1066,27 @@ function showSettings(msg) {
   const state = tk.value ? "Connected, using the token saved by " + tk.from + "."
     : tk.from === "locked" ? "The first Kikitori has a token on this device, but it is locked with a passphrase, so paste the token here."
     : "Not connected on this device yet.";
+  // YouTube subscriptions
+  const cid = h("input", { type: "text", placeholder: "1234567890-abc….apps.googleusercontent.com", autocomplete: "off", spellcheck: "false", autocapitalize: "off", value: YtAuth.clientId() });
+  const ytMsg = h("p", { class: "note" }, "");
+  const say = (text, bad) => { ytMsg.textContent = text; ytMsg.className = "note" + (bad ? " err" : ""); };
+  const ytState = text => {
+    bConn.disabled = !YtAuth.ready() || YtAuth.valid(); bDisc.disabled = !(YtAuth.valid() || YtSubs.cached());
+    say(text || (!YtAuth.clientId() ? "Not set up on this device yet." : YtAuth.valid() ? "Connected to YouTube for about the next hour." : "Client ID saved. Not connected right now."));
+  };
+  const bConn = h("button", { onclick: async () => { try { await YtAuth.signIn(); ytState(); } catch (e) { say(ytProblem(e), true); } } }, "Connect");
+  const bDisc = h("button", { class: "plain", onclick: () => { YtAuth.signOut(); localStorage.removeItem(YK.subs); localStorage.removeItem(YK.feed);
+    ytState("Disconnected. Access was handed back to Google and the saved feed was removed from this device."); } }, "Disconnect YouTube");
+  const readyUp = () => YtAuth.prepare().then(() => ytState(), e => { if (e.message !== "no-client") say(String(e.message || e), true); });
+  const bSaveCid = h("button", { onclick: () => {
+    const v = cid.value.trim();
+    if (v && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return say("That does not look like a client ID: it should end in .apps.googleusercontent.com.", true);
+    if (v) LS.set(YK.client, v); else localStorage.removeItem(YK.client);
+    YtPrefs.dirty = true; YtPrefs.push(); ytState(); if (v) readyUp();
+  } }, "Save client ID");
+  const bShorts = h("button", { class: YtPrefs.get().hideShorts ? "on" : "", onclick: () => { const on = !YtPrefs.get().hideShorts; YtPrefs.setOpt("hideShorts", on); bShorts.classList.toggle("on", on); bShorts.textContent = "Hide Shorts: " + (on ? "on" : "off"); } },
+    "Hide Shorts: " + (YtPrefs.get().hideShorts ? "on" : "off"));
+  setTimeout(() => { ytState(); if (YtAuth.clientId()) readyUp(); else YtPrefs.pull().then(() => { if (YtAuth.clientId() && !cid.value) { cid.value = YtAuth.clientId(); ytState(); readyUp(); } }); }, 0);
   show(h("div", { class: "wrap form" },
     msg ? h("p", { class: "note err" }, msg) : null,
     h("h2", {}, "Library"),
@@ -587,6 +1102,12 @@ function showSettings(msg) {
     stepper("lead-in", () => cfg.leadMs, v => { cfg.leadMs = Math.max(0, Math.min(1500, v)); }, 50, "ms"),
     h("label", {}, "Caption timing: plus if the highlighting runs ahead of the sound, minus if it lags behind."),
     stepper("caption timing", () => cfg.offsetMs, v => { cfg.offsetMs = Math.max(-2000, Math.min(2000, v)); }, 50, "ms"),
+    h("h2", {}, "YouTube subscriptions"),
+    h("p", { class: "note" }, "The YouTube tab lists new videos from the channels you subscribe to. It signs in to Google with read-only access and needs a client ID, which you make once in Google Cloud (the steps are in the README, Part G). The client ID is not a secret: it is saved to the library so your other devices pick it up."),
+    h("label", {}, "Google client ID (ends in .apps.googleusercontent.com)"), cid,
+    h("div", { class: "row", style: "margin-top:.8rem" }, bSaveCid, bConn, bDisc),
+    ytMsg,
+    h("div", { class: "row" }, bShorts),
     h("h2", {}, "Dictionary and furigana"),
     h("p", { class: "note" }, "Look-up and furigana use the ereader's dictionary files on this site, and its known-word list on this device (",
       Dict.state === "ready" ? Dict.known.size + " known words found" : Dict.state === "error" ? "not available: " + Dict.error : "loaded when a video is opened",
@@ -596,10 +1117,14 @@ function showSettings(msg) {
 function route() {
   const m = location.hash.match(/^#\/play\/([\w-]+)$/);
   if (m) return showPlayer(m[1]);
+  const w = location.hash.match(/^#\/watch\/([\w-]{11})$/);
+  if (w) return showWatch(w[1]);
+  if (location.hash === "#/youtube") return showYouTube();
   if (location.hash === "#/settings") return showSettings();
   return showLibrary();
 }
 document.getElementById("navLib").onclick = () => { if (location.hash === "#/" || location.hash === "") route(); else location.hash = "#/"; };
+document.getElementById("navYt").onclick = () => { if (location.hash === "#/youtube") route(); else location.hash = "#/youtube"; };
 document.getElementById("navSet").onclick = () => { location.hash = "#/settings"; };
 window.addEventListener("hashchange", route);
 route();
