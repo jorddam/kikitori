@@ -777,7 +777,9 @@ const YtFeed = {
       } catch (e) { if (YT_STOP(e)) stopped = e; }
     }
     for (const id in feed.videos) if (Date.parse(feed.videos[id].publishedAt) < cutoff) delete feed.videos[id];
-    const keep = Object.values(feed.videos).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)).slice(0, 600);
+    // Shorts get their own, smaller allowance, so a channel that posts many of them cannot push long videos out of the saved feed
+    const byDate = Object.values(feed.videos).sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+    const keep = byDate.filter(v => v.short !== true).slice(0, 900).concat(byDate.filter(v => v.short === true).slice(0, 300));
     feed.videos = Object.fromEntries(keep.map(v => [v.id, v]));
     feed.fetchedAt = now;
     this.save(feed); YtSubs.save(subs);
