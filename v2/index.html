@@ -28,6 +28,11 @@
   .wrap { max-width: 60rem; margin: 0 auto; padding: 1rem; }
   .note { color: var(--dim); font-size: .9rem; line-height: 1.6; }
   .err { color: var(--warn); }
+  .pc { display: flex; align-items: center; gap: .5rem; margin: .5rem 0 0; font-size: .9rem; color: var(--dim); }
+  .pc b { font-weight: 600; letter-spacing: .03em; }
+  .pc .dot { width: .7rem; height: .7rem; border-radius: 50%; background: var(--warn); flex: none; }
+  .pc.on b { color: var(--ok); } .pc.on .dot { background: var(--ok); box-shadow: 0 0 .5rem var(--ok); }
+  .pc.off b { color: var(--warn); }
   .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 
   /* library */
@@ -503,8 +508,11 @@ async function showLibrary() {
     const [index, inbox, status] = await Promise.all([ghRaw("index.json"), ghDir("inbox"), ghMeta("status.json").catch(() => null), Progress.pull()]);
     const have = new Set((index.items || []).map(it => it.id)), st = (status && status.json) || {}, reqs = st.requests || {};
     const link = h("input", { type: "url", placeholder: "Paste a YouTube link to add it", "aria-label": "YouTube link" });
-    const msg = h("p", { class: "note", style: "margin:.2rem 0 0" },
-      st.worker && st.worker.seen ? "The PC last checked for new links " + ago(st.worker.seen) + "." : "The PC has not checked in yet. New links wait until its worker is running.");
+    // The worker checks in every 15 minutes, so anything inside 20 counts as running.
+    const last = st.worker && st.worker.seen, up = !!last && Date.now() - new Date(last).getTime() < 20 * 60000;
+    const pc = h("p", { class: "pc " + (up ? "on" : "off") }, h("span", { class: "dot" }), h("b", {}, "PC worker: " + (up ? "ON" : "OFF")),
+      h("span", {}, up ? "checked in " + ago(last) : (last ? "last seen " + ago(last) : "it has not checked in yet") + ". New links wait until it is started."));
+    const msg = h("p", { class: "note", style: "margin:.2rem 0 0" }, "");
     const add = async () => {
       const id = youtubeId(link.value);
       if (!id) { msg.textContent = "That does not look like a YouTube link."; msg.className = "note err"; return; }
@@ -528,7 +536,7 @@ async function showLibrary() {
       h("div", { class: "m" }, it.channel, " · ", clock(it.duration_ms),
         it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
         Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null)));
-    box.replaceChildren(h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), msg,
+    box.replaceChildren(h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), pc, msg,
       pend.length ? h("div", { class: "pending" }, pend) : null,
       cards.length ? h("div", { class: "cards" }, cards) : h("p", { class: "note" }, "The library is empty."));
     if (waiting.length) { const timer = setTimeout(() => { if (location.hash === "" || location.hash === "#/") showLibrary(); }, 30000); leaveView = () => clearTimeout(timer); }
