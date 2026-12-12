@@ -89,7 +89,7 @@
   .step { min-width: 6.5rem; text-align: center; font-variant-numeric: tabular-nums; }
 
   /* player */
-  .player { display: grid; height: 100%; grid-template-rows: auto auto auto 1fr; }
+  .player { display: grid; height: 100%; grid-template-rows: auto auto auto minmax(6rem, 1fr); }
   .video { background: #000; width: 100%; max-height: 46vh; aspect-ratio: 16/9; margin: 0 auto; }
   .video > div, .video iframe { width: 100%; height: 100%; display: block; border: 0; }
   .nowline { padding: 1rem 1rem .5rem; min-height: 5.4rem; font-size: 1.35rem; line-height: 2.1; text-align: center; }
@@ -99,7 +99,8 @@
   .nowline rt { font-size: .5em; color: var(--dim); user-select: none; }
   .nowline .none { color: var(--dim); font-size: .95rem; line-height: 1.6; display: inline-block; }
   .controls { display: flex; gap: .4rem; justify-content: center; align-items: center; flex-wrap: wrap; padding: .2rem .6rem .7rem; border-bottom: 1px solid var(--line); }
-  .lines { grid-row: 4; grid-column: 1; overflow: auto; padding: .4rem 0 40vh; -webkit-overflow-scrolling: touch; }
+  .lines { grid-row: 4; grid-column: 1; overflow: auto; min-height: 0; padding: .4rem 0 0; -webkit-overflow-scrolling: touch; }
+  .lines::after { content: ""; display: block; height: 40vh; }
   .ln { display: flex; gap: .8rem; padding: .45rem 1rem; cursor: pointer; line-height: 1.6; border-left: 3px solid transparent; }
   .ln:hover { background: var(--panel); }
   .ln .tm { color: var(--dim); font-size: .75rem; min-width: 3rem; padding-top: .3rem; font-variant-numeric: tabular-nums; }
@@ -109,11 +110,12 @@
   .sheet { grid-row: 4; grid-column: 1; align-self: start; max-height: 100%; overflow: auto; z-index: 2; background: #20242b;
            border-bottom: 1px solid var(--line); padding: .9rem 1.1rem 1rem; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
   @media (min-width: 62rem) {
-    .player { grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr); grid-template-rows: auto auto 1fr; }
+    .player { grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr); grid-template-rows: auto auto minmax(0, 1fr); }
     .video { grid-column: 1; grid-row: 1; max-height: 62vh; }
     .nowline { grid-column: 1; grid-row: 2; font-size: 1.6rem; }
     .controls { grid-column: 1; grid-row: 3; align-self: start; border-bottom: 0; }
-    .lines { grid-column: 2; grid-row: 1 / span 3; border-left: 1px solid var(--line); padding-bottom: 60vh; }
+    .lines { grid-column: 2; grid-row: 1 / span 3; border-left: 1px solid var(--line); }
+    .lines::after { height: 60vh; }
     .sheet { grid-column: 2; grid-row: 1 / span 3; max-height: 60%; border-left: 1px solid var(--line); }
   }
 
@@ -161,7 +163,7 @@ const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfo
 // leadMs: how much earlier than a line's start a jump lands. iPad and iPhone restart their sound after every
 // jump and lose a fixed sliver of it, so they start early by default; a desktop browser does not need it.
 const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 350 : 0, rate: 1,
-                            furi: "unknown", dictBase: "/gyokan/" }, LS.get("kikitori2.settings", {}));
+                            furi: "unknown", dictBase: "/gyokan/", lineLen: "medium" }, LS.get("kikitori2.settings", {}));
 function saveCfg() { LS.set("kikitori2.settings", cfg); }
 const DEVICE = LS.get("kikitori2.device", null) || (() => { const d = (IS_IOS ? "ios-" : "pc-") + Math.random().toString(36).slice(2, 7); LS.set("kikitori2.device", d); return d; })();
 
@@ -374,8 +376,84 @@ function loadYT() {
   return ytReady;
 }
 
+// Long lines are split for display where a listener would take a breath. The stored sentences stay whole (a later
+// translation or explanation wants the full sentence); this only decides what one line on screen is.
+//   - never before a particle or an ending that belongs to the word before it
+//   - best after punctuation, after a pause, after a clause ending (けど, ので, んで, たら, て ...), or before a
+//     word that starts a new thought (なんか, あの, でも, だから ...)
+//   - pieces near the target length are preferred; none longer than the limit unless there is no place to cut
+const LINE_SIZES = { short: { target: 16, max: 26 }, medium: { target: 24, max: 36 }, long: { target: 34, max: 50 }, off: null };
+const NO_LINE_START = new Set(("は が を に で と も の へ や か ね よ な わ さ ぞ ぜ て た だ ん し ば で って から けど けれど けども まで より ので のに たり だり たら だら ても でも" +
+  " です でし ます まし ませ ない なく なかっ れる られる せる させる たい たく う よう らしい そう だろ でしょ だっ なら し じゃ ちゃ ちゃっ ちゃう てる でる とく どく いる い ある あっ" +
+  " くらい ぐらい ほど だけ しか など なんて とか って という っていう みたい さん ちゃん くん 様 たち 的 さ み 目 中 こと もの ん の").split(" "));
+const CLAUSE_END = { "けど": 4, "けれど": 4, "けども": 4, "ので": 4, "のに": 3.5, "から": 2.5, "たら": 3, "だら": 3, "たり": 2, "だり": 2, "ば": 2.5, "し": 1.5, "て": 1.5, "で": 1.2, "が": 0.6, "ね": 2.5, "よ": 1.5, "よね": 3, "さ": 1.5 };
+const THOUGHT_START = new Set("なんか なん あの あのー えっと えー まあ で でも だから だけど それで そして それから あと ただ じゃあ じゃ ちなみに たとえば 例えば やっぱり やっぱ 結局 つまり 実は 逆に 今は 今 もう".split(" "));
+
+function splitLines(sentences, size) {
+  const lim = LINE_SIZES[size === undefined ? "medium" : size];
+  if (!lim) return sentences;
+  const out = [];
+  for (const s of sentences) {
+    const W = s.w || [];
+    if (s.text.length <= lim.max || W.length < 4) { out.push(s); continue; }
+    const n = W.length, len = W.map(w => w[0].length), bare = W.map(w => w[0].replace(/[、。，,．.！!？?…‥・「」『』（）()\s]+$/u, ""));
+    // how good it is to end a line after word i (i < n - 1)
+    const q = new Array(n).fill(0);
+    for (let i = 0; i < n - 1; i++) {
+      const cur = W[i][0], nxt = bare[i + 1] || W[i + 1][0], gap = W[i + 1][1] - W[i][2];
+      let v = 0;
+      if (/[。！!？?]$/u.test(cur)) v += 8; else if (/[、，,…]$/u.test(cur)) v += 5;
+      if (gap >= 600) v += 4; else if (gap >= 350) v += 3; else if (gap >= 180) v += 1.5;
+      const b = bare[i];
+      if (CLAUSE_END[b] !== undefined) {
+        let c = CLAUSE_END[b];
+        if (b === "で" && bare[i - 1] === "ん") c = 4;                       // 〜んで
+        if (b === "が" && /^(です|ます|でし|まし|だ|た|ん)$/.test(bare[i - 1] || "")) c = 3;   // 〜ですが
+        if (b === "か" || b === "と") c = 0;
+        v += c;
+      }
+      if (b === "か" && bare[i - 1] === "と") v += 2;                          // 〜とか
+      if (THOUGHT_START.has(nxt) && !(nxt === "で" || nxt === "今" || nxt === "もう")) v += 2.5;
+      if (nxt === "なん" && bare[i + 2] === "か") v += 2.5;                     // なんか, written as two words
+      if (NO_LINE_START.has(nxt) && !(THOUGHT_START.has(nxt) && v >= 5)) v -= 12;   // would leave a particle at the start of a line
+      if (/^[ぁぃぅぇぉっゃゅょゎんー]/u.test(W[i + 1][0])) v -= 12;
+      if (/^(だった|でした|ました|ません|ですけ|ですね|ですよ|ですか|ますね|ますよ|ますけ|けど|けれど|たも|たん|たの|てる|てた|じゃな)/u.test(W[i + 1][0])) v -= 12;
+      q[i] = v;
+    }
+    // best[j] = lowest cost of laying out words 0..j-1 ; a piece costs more the further it is from the target length
+    const best = new Array(n + 1).fill(Infinity), from = new Array(n + 1).fill(0);
+    best[0] = 0;
+    for (let j = 1; j <= n; j++) {
+      let L = 0;
+      for (let i = j - 1; i >= 0; i--) {
+        L += len[i];
+        if (L > lim.max * 1.6 && i < j - 1) break;
+        const off = (L - lim.target) / lim.target;
+        let cost = off * off * (L > lim.target ? 3 : 4);
+        if (L > lim.max) cost += 6 + (L - lim.max) * 0.8;
+        if (L < 6) cost += 8;
+        if (j < n) cost -= q[j - 1] * 0.8; else cost += 0;
+        const c = best[i] + cost + 1.2;                                        // 1.2: every extra line has to earn its place
+        if (c < best[j]) { best[j] = c; from[j] = i; }
+      }
+    }
+    const cuts = []; for (let j = n; j > 0; j = from[j]) cuts.unshift([from[j], j]);
+    if (cuts.length < 2) { out.push(s); continue; }
+    for (const [a, b] of cuts) {
+      const w = W.slice(a, b);
+      out.push({ t0: w[0][1], t1: w[w.length - 1][2], text: joinWords(w), w, part: true });
+    }
+  }
+  return out;
+}
+function joinWords(w) {                              // Japanese needs no spaces; neighbouring Latin-letter words do
+  let t = "";
+  for (const x of w) t += (t && /[A-Za-z0-9]$/.test(t) && /^[A-Za-z0-9]/.test(x[0]) ? " " : "") + x[0];
+  return t;
+}
+
 function mountPlayer(container, item, hooks = {}) {
-  const S = item.sentences;
+  const S = splitLines(item.sentences, cfg.lineLen);
   const holder = h("div", {}), video = h("div", { class: "video" }, holder);
   const nowline = h("div", { class: "nowline" }, h("span", { class: "none" }, item.title, h("br"),
     "Tap the video once to start it. After that, the buttons and the lines control it."));
@@ -1271,6 +1349,10 @@ function showSettings(msg) {
     stepper("lead-in", () => cfg.leadMs, v => { cfg.leadMs = Math.max(0, Math.min(1500, v)); }, 50, "ms"),
     h("label", {}, "Caption timing: plus if the highlighting runs ahead of the sound, minus if it lags behind."),
     stepper("caption timing", () => cfg.offsetMs, v => { cfg.offsetMs = Math.max(-2000, Math.min(2000, v)); }, 50, "ms"),
+    h("label", {}, "Longest line. Long sentences are split where the speaker pauses or a clause ends; this sets how long one line may be."),
+    (() => { const sl = h("select", { "aria-label": "line length", onchange: () => { cfg.lineLen = sl.value; saveCfg(); } },
+      [["short", "Short (up to about 26 characters)"], ["medium", "Medium (up to about 36)"], ["long", "Long (up to about 50)"], ["off", "Whole sentences, as made"]]
+        .map(([v, t]) => h("option", { value: v, selected: v === cfg.lineLen ? "" : null }, t))); return sl; })(),
     h("h2", {}, "YouTube subscriptions"),
     h("p", { class: "note" }, "The YouTube tab lists new videos from the channels you subscribe to. It signs in to Google with read-only access and needs a client ID, which you make once in Google Cloud (the steps are in the README, Part G). The client ID is not a secret: it is saved to the library so your other devices pick it up."),
     h("label", {}, "Google client ID (ends in .apps.googleusercontent.com)"), cid,
