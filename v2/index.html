@@ -10,6 +10,11 @@
     --accent: #f2b84b; --said: #f2b84b; --now: #262a33; --warn: #e2725b; --ok: #7fb685;
     font-family: "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif;
   }
+  .embed { --bg: #121514; --panel: #1b1f1e; --line: #2c3230; --text: #dcdad3; --dim: #8a918d; --accent: #9db9df; --now: #1f2625; }
+  .embed header { padding: .35rem 1rem; padding-top: .35rem; border-bottom-color: var(--line); }
+  .embed header h1, .embed header .sp { display: none; }
+  .embed header button { padding: .3rem .7rem; font-size: .9rem; }
+  .embed button.on { color: #10161f; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
   body { display: flex; flex-direction: column; -webkit-text-size-adjust: 100%; }
@@ -82,7 +87,8 @@
   .card .m { padding: 0 .8rem .8rem; color: var(--dim); font-size: .8rem; }
   .grp { font-size: .98rem; font-weight: 600; margin: 1.5rem 0 0; line-height: 1.5; }
   .grp small { color: var(--dim); font-weight: 400; }
-  .grp + .cards { margin-top: .5rem; }
+  .grp + .cards { margin-top: .5rem; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); }   /* smaller cards on a channel's shelf, so many one-video channels stay compact */
+  .grp + .cards .card .t { font-size: .88rem; padding: .5rem .65rem .15rem; } .grp + .cards .card .m { padding: 0 .65rem .6rem; font-size: .75rem; }
   .badge { display: inline-block; border: 1px solid var(--line); border-radius: 1rem; padding: 0 .5rem; margin-left: .3rem; font-size: .72rem; }
 
   /* settings */
@@ -162,6 +168,12 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
+// Shown inside the ereader (its 動画 tab loads this page with ?embed=1): the ereader's dark colours, and no title of its own.
+const EMBED = new URLSearchParams(location.search).has("embed");
+if (EMBED) document.documentElement.classList.add("embed");
+// Whatever is playing can be paused from outside: the ereader sends this when its 動画 tab is left, so sound does not carry on unseen.
+let pauseCurrent = null;
+addEventListener("message", e => { if (e.origin === location.origin && e.data === "kikitori:pause" && pauseCurrent) pauseCurrent(); });
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 // leadMs: how much earlier than a line's start a jump lands. iPad and iPhone restart their sound after every
 // jump and lose a fixed sliver of it, so they start early by default; a desktop browser does not need it.
@@ -484,6 +496,7 @@ function mountPlayer(container, item, hooks = {}) {
   lines.addEventListener("pointerdown", () => { follow = false; lastScroll = performance.now(); });
   lines.addEventListener("wheel", () => { follow = false; lastScroll = performance.now(); }, { passive: true });
 
+  pauseCurrent = () => { try { player.pauseVideo(); } catch {} };
   player = new YT.Player(holder, {
     videoId: item.youtube, width: "100%", height: "100%",
     playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, start: Math.floor(hooks.start || 0) },
@@ -1097,6 +1110,7 @@ async function showWatch(id) {
   libraryState().then(l => { if (l) { lib = l; draw(); poll(); } });
   try { await loadYT(); } catch (e) { problem = String(e.message || e); draw(); return; }
   if (!alive) return;
+  pauseCurrent = () => { try { player.pauseVideo(); } catch {} };
   player = new YT.Player(holder, { videoId: id, width: "100%", height: "100%", playerVars: { playsinline: 1, rel: 0, origin: location.origin },
     events: { onError: e => {
       if (e.data === 101 || e.data === 150) { YtFeed.patch(id, { embeddable: false }); problem = "The uploader does not allow this video to play outside YouTube. Use Open on YouTube."; }
@@ -1115,13 +1129,13 @@ function showSubs() {
     return;
   }
   let order = LS.get("kikitori.yt.subsOrder", "name"), words = "";
-  const find = h("input", { type: "text", placeholder: "Find a channel", "aria-label": "Find a channel", autocomplete: "off", oninput: () => { words = find.value.trim().toLowerCase(); draw(); } });
+  const find = h("input", { type: "text", placeholder: "Find a channel", "aria-label": "Find a channel", autocomplete: "off", oninput: () => { words = find.value.trim().normalize("NFKC").toLowerCase(); draw(); } });
   const ord = h("select", { "aria-label": "channel order", onchange: () => { order = ord.value; LS.set("kikitori.yt.subsOrder", order); draw(); } },
     [["name", "A to Z"], ["new", "Latest upload first"]].map(([v, t]) => h("option", { value: v, selected: v === order ? "" : null }, t)));
   const grid = h("div", { class: "subs" }), count = h("p", { class: "note" });
   const prefs = YtPrefs.get();
   function draw() {
-    let list = subs.channels.filter(c => !words || c.title.toLowerCase().includes(words));
+    let list = subs.channels.filter(c => !words || c.title.normalize("NFKC").toLowerCase().includes(words));
     if (order === "new") list = list.slice().sort((a, b) => (b.newestAt || 0) - (a.newestAt || 0));
     count.textContent = list.length + (list.length === 1 ? " channel" : " channels") + (words ? " match" : "") + ". Tap one to see its videos.";
     grid.replaceChildren(...list.map(c => h("button", { class: "sub", onclick: () => { location.hash = "#/channel/" + c.id; } },
@@ -1293,10 +1307,10 @@ async function showLibrary() {
         h("div", { class: "cards" }, groups.get(k).map(makeCard))]));
     }
     drawShelf();
-    box.replaceChildren(h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), pc, msg,
+    box.replaceChildren(...[h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), pc, msg,
       pend.length ? h("div", { class: "pending" }, pend) : null,
       items.length ? h("div", { class: "row", style: "margin-top:.9rem" }, ord) : null,
-      items.length ? shelf : h("p", { class: "note" }, "The library is empty."));
+      items.length ? shelf : h("p", { class: "note" }, "The library is empty.")].filter(Boolean));
     if (waiting.length) { const timer = setTimeout(() => { if (location.hash === "" || location.hash === "#/") showLibrary(); }, 30000); leaveView = () => clearTimeout(timer); }
   } catch (e) {
     if (e.message === "no-token") return showSettings("Connect the library first.");
