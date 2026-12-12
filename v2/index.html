@@ -80,6 +80,9 @@
   .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
   .card .t { padding: .7rem .8rem .2rem; font-size: .95rem; line-height: 1.45; }
   .card .m { padding: 0 .8rem .8rem; color: var(--dim); font-size: .8rem; }
+  .grp { font-size: .98rem; font-weight: 600; margin: 1.5rem 0 0; line-height: 1.5; }
+  .grp small { color: var(--dim); font-weight: 400; }
+  .grp + .cards { margin-top: .5rem; }
   .badge { display: inline-block; border: 1px solid var(--line); border-radius: 1rem; padding: 0 .5rem; margin-left: .3rem; font-size: .72rem; }
 
   /* settings */
@@ -163,7 +166,7 @@ const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfo
 // leadMs: how much earlier than a line's start a jump lands. iPad and iPhone restart their sound after every
 // jump and lose a fixed sliver of it, so they start early by default; a desktop browser does not need it.
 const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 350 : 0, rate: 1,
-                            furi: "unknown", dictBase: "/gyokan/", lineLen: "medium" }, LS.get("kikitori2.settings", {}));
+                            furi: "unknown", dictBase: "/gyokan/", lineLen: "medium", libOrder: "channel" }, LS.get("kikitori2.settings", {}));
 function saveCfg() { LS.set("kikitori2.settings", cfg); }
 const DEVICE = LS.get("kikitori2.device", null) || (() => { const d = (IS_IOS ? "ios-" : "pc-") + Math.random().toString(36).slice(2, 7); LS.set("kikitori2.device", d); return d; })();
 
@@ -1270,16 +1273,30 @@ async function showLibrary() {
     const pend = [...waiting, ...failed].map(id => { const r = reqs[id] || { state: "queued" };
       return h("div", { class: "pend" }, h("span", { class: "st" + (r.state === "error" ? " bad" : "") }, STATE_TEXT[r.state] || r.state),
         h("span", {}, r.title || (YtFeed.cached().videos[id] || {}).title || ("youtu.be/" + id)), h("span", { class: "u" }, [r.detail, r.updated ? ago(r.updated) : ""].filter(Boolean).join(" · "))); });
-    const cards = (index.items || []).map(it => h("button", { class: "card", onclick: () => { location.hash = "#/play/" + it.id; } },
+    const makeCard = it => h("button", { class: "card", onclick: () => { location.hash = "#/play/" + it.id; } },
       h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
       h("div", { class: "t" }, it.title),
       h("div", { class: "m" }, it.channel, " · ", clock(it.duration_ms),
         it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
         it.text_from === "uploader" ? h("span", { class: "badge good" }, "uploader's captions") : null,
-        Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null)));
+        Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null));
+    const items = index.items || [], shelf = h("div", {});
+    const ord = h("select", { "aria-label": "library order", onchange: () => { cfg.libOrder = ord.value; saveCfg(); drawShelf(); } },
+      [["channel", "Grouped by channel"], ["added", "Recently added first"]].map(([v, t]) => h("option", { value: v, selected: v === cfg.libOrder ? "" : null }, t)));
+    function drawShelf() {
+      if (cfg.libOrder === "added") { shelf.replaceChildren(h("div", { class: "cards" }, items.map(makeCard))); return; }
+      const groups = new Map();                      // one shelf per channel, channels in name order, newest additions first within each
+      for (const it of items) { const k = it.channel || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+      const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, "ja"));
+      shelf.replaceChildren(...names.flatMap(k => [
+        h("h3", { class: "grp" }, k, h("small", {}, " · " + groups.get(k).length + (groups.get(k).length === 1 ? " video" : " videos"))),
+        h("div", { class: "cards" }, groups.get(k).map(makeCard))]));
+    }
+    drawShelf();
     box.replaceChildren(h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), pc, msg,
       pend.length ? h("div", { class: "pending" }, pend) : null,
-      cards.length ? h("div", { class: "cards" }, cards) : h("p", { class: "note" }, "The library is empty."));
+      items.length ? h("div", { class: "row", style: "margin-top:.9rem" }, ord) : null,
+      items.length ? shelf : h("p", { class: "note" }, "The library is empty."));
     if (waiting.length) { const timer = setTimeout(() => { if (location.hash === "" || location.hash === "#/") showLibrary(); }, 30000); leaveView = () => clearTimeout(timer); }
   } catch (e) {
     if (e.message === "no-token") return showSettings("Connect the library first.");
