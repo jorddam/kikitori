@@ -120,7 +120,7 @@
 </head>
 <body>
 <header>
-  <h1>聞き取り <small>2 · test build</small></h1>
+  <h1>聞き取り <small>2</small></h1>
   <span class="sp"></span>
   <button id="navLib">Library</button>
   <button id="navYt">YouTube</button>
@@ -386,7 +386,9 @@ function mountPlayer(container, item, hooks = {}) {
   const controls = h("div", { class: "controls" },
     h("button", { "aria-label": "previous line", onclick: () => jump(Math.max(0, cur - 1)) }, "⏮"),
     h("button", { "aria-label": "replay line", onclick: () => jump(Math.max(0, cur)) }, "↺"), bPlay,
-    h("button", { "aria-label": "next line", onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel, bFuri);
+    h("button", { "aria-label": "next line", onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel, bFuri,
+    item.text_from === "uploader" || /^The uploader/.test(item.engine || "")
+      ? h("span", { class: "badge good", title: item.engine || "" }, "CC: the uploader's own captions") : null);
   const grid = h("div", { class: "player" }, video, nowline, controls, lines);
   container.replaceChildren(grid);
   lines.addEventListener("pointerdown", () => { follow = false; lastScroll = performance.now(); });
@@ -756,12 +758,12 @@ const YtFeed = {
       feed.videos[id] = { ...old, ...f, short: f.short == null ? (old.short == null ? null : old.short) : f.short };
     }
     // details for videos not seen before, and again for anything that was live or upcoming last time
-    const need = Object.values(feed.videos).filter(v => v.durationSec == null || (v.live && v.live !== "none")).map(v => v.id);
+    const need = Object.values(feed.videos).filter(v => v.durationSec == null || v.cc === undefined || (v.live && v.live !== "none")).map(v => v.id);
     for (let i = 0; i < need.length && !stopped; i += 50) {
       const ids = need.slice(i, i + 50);
       try {
         const d = await ytCall("videos", { part: "snippet,contentDetails,status", id: ids.join(","),
-          fields: "items(id,snippet(liveBroadcastContent,defaultAudioLanguage),contentDetails/duration,status(embeddable,privacyStatus))" });
+          fields: "items(id,snippet(liveBroadcastContent,defaultAudioLanguage),contentDetails(duration,caption),status(embeddable,privacyStatus))" });
         const by = new Map((d.items || []).map(v => [v.id, v]));
         for (const id of ids) {
           const x = by.get(id), v = feed.videos[id];
@@ -770,6 +772,7 @@ const YtFeed = {
           v.embeddable = !(x.status && x.status.embeddable === false);
           v.live = (x.snippet && x.snippet.liveBroadcastContent) || "none";
           v.audioLang = (x.snippet && x.snippet.defaultAudioLanguage) || null;
+          v.cc = !!(x.contentDetails && String(x.contentDetails.caption) === "true");   // YouTube's flag; the PC checks properly when the video is added
         }
       } catch (e) { if (YT_STOP(e)) stopped = e; }
     }
@@ -933,6 +936,7 @@ async function showYouTube() {
         h("div", { class: "t" }, v.title),
         h("div", { class: "m" }, v.channelTitle, " · ", ago(v.publishedAt),
           v.live === "live" ? h("span", { class: "badge bad" }, "LIVE") : v.live === "upcoming" ? h("span", { class: "badge" }, "Upcoming") : null,
+          v.cc ? h("span", { class: "badge good", title: "YouTube says this video has captions from the uploader. If they are Japanese and fit the audio, the PC keeps them instead of writing its own." }, "CC") : null,
           seen ? h("span", { class: "badge" }, "Watched") : null, libraryBadge(v.id, lib)),
         h("div", { class: "acts" },
           v.embeddable === false ? tube : h("button", { onclick: play }, inLib ? "▶︎ Play with captions" : "▶︎ Play"),
@@ -1029,6 +1033,7 @@ async function showLibrary() {
       h("div", { class: "t" }, it.title),
       h("div", { class: "m" }, it.channel, " · ", clock(it.duration_ms),
         it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
+        it.text_from === "uploader" ? h("span", { class: "badge good" }, "uploader's captions") : null,
         Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null)));
     box.replaceChildren(h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), pc, msg,
       pend.length ? h("div", { class: "pending" }, pend) : null,
