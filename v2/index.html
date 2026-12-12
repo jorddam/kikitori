@@ -126,7 +126,7 @@ const LS = {
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 // leadMs: how much earlier than a line's start a jump lands. iPad and iPhone restart their sound after every
 // jump and lose a fixed sliver of it, so they start early by default; a desktop browser does not need it.
-const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 250 : 0, rate: 1,
+const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 350 : 0, rate: 1,
                             furi: "unknown", dictBase: "/gyokan/" }, LS.get("kikitori2.settings", {}));
 function saveCfg() { LS.set("kikitori2.settings", cfg); }
 const DEVICE = LS.get("kikitori2.device", null) || (() => { const d = (IS_IOS ? "ios-" : "pc-") + Math.random().toString(36).slice(2, 7); LS.set("kikitori2.device", d); return d; })();
