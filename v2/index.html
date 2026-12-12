@@ -7,7 +7,7 @@
 <style>
   :root {
     --bg: #14161a; --panel: #1d2026; --line: #2b2f38; --text: #e9e6df; --dim: #8d919b;
-    --accent: #f2b84b; --said: #f2b84b; --now: #262a33; --warn: #e2725b;
+    --accent: #f2b84b; --said: #f2b84b; --now: #262a33; --warn: #e2725b; --ok: #7fb685;
     font-family: "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
@@ -23,14 +23,22 @@
   button:hover { border-color: var(--dim); }
   button.on { background: var(--accent); color: #14161a; border-color: var(--accent); }
   button.plain { background: none; border: none; color: var(--dim); padding: .3rem .5rem; }
-  select { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .45rem .5rem; }
+  select, input[type=text], input[type=password], input[type=url] { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .5rem .6rem; }
   main { flex: 1; min-height: 0; overflow: auto; }
   .wrap { max-width: 60rem; margin: 0 auto; padding: 1rem; }
   .note { color: var(--dim); font-size: .9rem; line-height: 1.6; }
   .err { color: var(--warn); }
+  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 
   /* library */
-  .cards { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+  .add { display: flex; gap: .5rem; margin-bottom: .4rem; }
+  .add input { flex: 1; min-width: 0; }
+  .pending { margin: .6rem 0 1rem; display: grid; gap: .4rem; }
+  .pend { display: flex; gap: .7rem; align-items: baseline; background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; padding: .55rem .8rem; font-size: .9rem; }
+  .pend .st { color: var(--accent); white-space: nowrap; }
+  .pend .st.bad { color: var(--warn); }
+  .pend .u { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cards { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); margin-top: .8rem; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; overflow: hidden; cursor: pointer; text-align: left; padding: 0; }
   .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
   .card .t { padding: .7rem .8rem .2rem; font-size: .95rem; line-height: 1.45; }
@@ -39,31 +47,47 @@
 
   /* settings */
   .form label { display: block; margin: 1rem 0 .3rem; color: var(--dim); font-size: .85rem; }
-  .form input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .55rem .7rem; }
-  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .form input[type=password] { width: 100%; }
+  .form h2 { font-size: .95rem; margin: 1.8rem 0 .2rem; }
+  .step { min-width: 6.5rem; text-align: center; font-variant-numeric: tabular-nums; }
 
   /* player */
   .player { display: grid; height: 100%; grid-template-rows: auto auto auto 1fr; }
   .video { background: #000; width: 100%; max-height: 46vh; aspect-ratio: 16/9; margin: 0 auto; }
   .video > div, .video iframe { width: 100%; height: 100%; display: block; border: 0; }
-  .nowline { padding: .8rem 1rem .5rem; min-height: 4.6rem; font-size: 1.35rem; line-height: 1.6; text-align: center; }
+  .nowline { padding: 1rem 1rem .5rem; min-height: 5.4rem; font-size: 1.35rem; line-height: 2.1; text-align: center; }
+  .nowline .w { cursor: pointer; border-radius: .2rem; }
   .nowline .w.said { color: var(--said); }
-  .nowline .none { color: var(--dim); font-size: .95rem; }
+  .nowline .w.pick { background: #3a3320; }
+  .nowline rt { font-size: .5em; color: var(--dim); user-select: none; }
+  .nowline .none { color: var(--dim); font-size: .95rem; line-height: 1.6; display: inline-block; }
   .controls { display: flex; gap: .4rem; justify-content: center; align-items: center; flex-wrap: wrap; padding: .2rem .6rem .7rem; border-bottom: 1px solid var(--line); }
-  .controls .off { color: var(--dim); font-size: .8rem; min-width: 5.2rem; text-align: center; }
-  .lines { overflow: auto; padding: .4rem 0 40vh; -webkit-overflow-scrolling: touch; }
+  .lines { grid-row: 4; grid-column: 1; overflow: auto; padding: .4rem 0 40vh; -webkit-overflow-scrolling: touch; }
   .ln { display: flex; gap: .8rem; padding: .45rem 1rem; cursor: pointer; line-height: 1.6; border-left: 3px solid transparent; }
   .ln:hover { background: var(--panel); }
   .ln .tm { color: var(--dim); font-size: .75rem; min-width: 3rem; padding-top: .3rem; font-variant-numeric: tabular-nums; }
   .ln.cur { background: var(--now); border-left-color: var(--accent); }
   .ln.past { color: var(--dim); }
+  /* dictionary sheet: it takes the place of the line list (below the controls on a wide screen), never of the current line */
+  .sheet { grid-row: 4; grid-column: 1; align-self: start; max-height: 100%; overflow: auto; z-index: 2; background: #20242b;
+           border-bottom: 1px solid var(--line); padding: .9rem 1.1rem 1rem; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
   @media (min-width: 62rem) {
     .player { grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr); grid-template-rows: auto auto 1fr; }
     .video { grid-column: 1; grid-row: 1; max-height: 62vh; }
     .nowline { grid-column: 1; grid-row: 2; font-size: 1.6rem; }
     .controls { grid-column: 1; grid-row: 3; align-self: start; border-bottom: 0; }
     .lines { grid-column: 2; grid-row: 1 / span 3; border-left: 1px solid var(--line); padding-bottom: 60vh; }
+    .sheet { grid-column: 2; grid-row: 1 / span 3; max-height: 60%; border-left: 1px solid var(--line); }
   }
+
+  .sheet .hd { display: flex; align-items: baseline; gap: .8rem; }
+  .sheet .hw { font-size: 1.5rem; }
+  .sheet .rd { color: var(--accent); }
+  .sheet .tag { font-size: .7rem; border: 1px solid var(--line); border-radius: 1rem; padding: 0 .45rem; color: var(--ok); }
+  .sheet .en { margin-top: .7rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+  .sheet .en:first-of-type { border-top: 0; }
+  .sheet .sense { margin: .25rem 0; line-height: 1.5; }
+  .sheet .pos { color: var(--dim); font-size: .75rem; margin-right: .4rem; }
 </style>
 </head>
 <body>
@@ -77,37 +101,199 @@
 
 <script>
 "use strict";
+// ===========================================================================
+// 聞き取り 2. A static page: YouTube's embedded player with captions made on the PC.
+//
+// The parts are kept apart so the player can later be mounted inside another app (the ereader):
+//   Store   settings on this device, and the GitHub repository that holds captions and progress
+//   Dict    word look-up and furigana, using the ereader's dictionary files on the same site
+//   Player  mountPlayer(container, item, hooks): the video, the lines, the controls
+//   Views   library, settings, and the routing between them
+// ===========================================================================
+
 // ---------------------------------------------------------------------------
-// Settings and the GitHub connection. The app is a static page; captions live in a
-// private repository and are read with a token that stays in this browser.
+// Store: this device
 // ---------------------------------------------------------------------------
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, rate: 1 }, LS.get("kikitori2.settings", {}));
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+// leadMs: how much earlier than a line's start a jump lands. iPad and iPhone restart their sound after every
+// jump and lose a fixed sliver of it, so they start early by default; a desktop browser does not need it.
+const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 250 : 0, rate: 1,
+                            furi: "unknown", dictBase: "/gyokan/" }, LS.get("kikitori2.settings", {}));
 function saveCfg() { LS.set("kikitori2.settings", cfg); }
+const DEVICE = LS.get("kikitori2.device", null) || (() => { const d = (IS_IOS ? "ios-" : "pc-") + Math.random().toString(36).slice(2, 7); LS.set("kikitori2.device", d); return d; })();
 
 function token() {
   const own = LS.get("kikitori2.token", "");
   if (own) return { value: own, from: "this app" };
-  // The first Kikitori, on the same site, may already hold a token for the same repository.
-  const old = LS.get("kikitori.keys", null);
+  const old = LS.get("kikitori.keys", null);     // the first Kikitori, on the same site, may already hold one
   if (old && !old.enc && typeof old.github === "string" && old.github) return { value: old.github, from: "the first Kikitori on this device" };
   return { value: "", from: old && old.enc ? "locked" : "none" };
 }
 
-async function gh(path) {
+// ---------------------------------------------------------------------------
+// Store: the library repository (GitHub contents API)
+// ---------------------------------------------------------------------------
+const b64 = {
+  enc(str) { const b = new TextEncoder().encode(str); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); },
+  dec(x) { const s = atob(x.replace(/\s/g, "")), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return new TextDecoder().decode(b); },
+};
+async function ghCall(method, path, { raw = false, body = null } = {}) {
   const tk = token().value;
   if (!tk) throw new Error("no-token");
-  const url = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.dir}/${path}`;
-  const res = await fetch(url, { cache: "no-store", headers: {
-    Authorization: `Bearer ${tk}`, Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28" } });
+  const res = await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.dir}/${path}`, {
+    method, cache: "no-store", body: body ? JSON.stringify(body) : undefined,
+    headers: { Authorization: `Bearer ${tk}`, Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } });
   if (res.status === 401 || res.status === 403) throw new Error("GitHub refused the token (" + res.status + "). Check it in Settings.");
+  return res;
+}
+async function ghRaw(path) {                       // a JSON file, parsed
+  const res = await ghCall("GET", path, { raw: true });
   if (res.status === 404) throw new Error("Not found in the library repository: " + cfg.dir + "/" + path);
   if (!res.ok) throw new Error("GitHub answered " + res.status);
   return JSON.parse(await res.text());
 }
+async function ghMeta(path) {                      // {json, sha}, or null when the file does not exist yet
+  const res = await ghCall("GET", path);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("GitHub answered " + res.status);
+  const d = await res.json();
+  return { json: JSON.parse(b64.dec(d.content)), sha: d.sha };
+}
+async function ghDir(path) {                       // names in a folder; an absent folder is an empty one
+  const res = await ghCall("GET", path);
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error("GitHub answered " + res.status);
+  const d = await res.json();
+  return Array.isArray(d) ? d.map(x => x.name) : [];
+}
+async function ghPut(path, obj, sha, message) {     // true when written, false when someone else changed the file first
+  const res = await ghCall("PUT", path, { body: { message, content: b64.enc(JSON.stringify(obj, null, 1)), ...(sha ? { sha } : {}) } });
+  if (res.status === 409 || res.status === 422) return false;
+  if (!res.ok) throw new Error("GitHub answered " + res.status);
+  return true;
+}
+
+// Where you are in each video: kept on this device, and merged with the copy in the repository (the newest wins).
+const Progress = {
+  all() { const p = LS.get("kikitori2.pos", {}); for (const k in p) if (typeof p[k] === "number") p[k] = { t: p[k], at: 0 }; return p; },
+  get(id) { const p = this.all()[id]; return p ? p.t : 0; },
+  set(id, t) { const p = this.all(); p[id] = { t: Math.floor(t), at: Date.now() }; LS.set("kikitori2.pos", p); this.dirty = true; },
+  merge(remote) { const p = this.all(); let changed = false;
+    for (const [id, r] of Object.entries(remote || {})) if (!p[id] || (r.at || 0) > (p[id].at || 0)) { p[id] = { t: r.t, at: r.at || 0 }; changed = true; }
+    if (changed) LS.set("kikitori2.pos", p); return p; },
+  dirty: false, busy: false,
+  async pull() { try { const m = await ghMeta("state/progress.json"); if (m) this.merge(m.json.items); } catch {} },
+  async push() {                                   // read, merge, write; one retry if another device wrote in between
+    if (!this.dirty || this.busy || !token().value) return;
+    this.busy = true;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const m = await ghMeta("state/progress.json"), items = this.merge(m ? m.json.items : {});
+        if (m && JSON.stringify(m.json.items) === JSON.stringify(items)) { this.dirty = false; break; }
+        if (await ghPut("state/progress.json", { v: 1, items }, m ? m.sha : null, "Progress from " + DEVICE)) { this.dirty = false; break; }
+      }
+    } catch {} finally { this.busy = false; }
+  },
+};
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") Progress.push(); });
+
+// ---------------------------------------------------------------------------
+// Dict: look-up and furigana with the ereader's files (JMdict in its compact format, kuromoji for word splitting).
+// Loaded in the background; the player works without it and gains furigana and look-up when it is ready.
+// The loader and the two readers below follow the ereader's own, so both apps read the same files the same way.
+// The word grouping here is a simpler one than the ereader's; inside the ereader, its own grouping takes over.
+// ---------------------------------------------------------------------------
+const Dict = { state: "idle", ready: null, bytes: null, lines: null, E: 0, K: 0, tok: null, known: new Set(), cache: new Map() };
+const enc8 = new TextEncoder(), dec8 = new TextDecoder();
+const KANJI = /[一-鿿㐀-䶿々〆]/, NOWORD = /^[\s　-〿＀-／：-＠［-｀｛-･‐-※─-╿!-\/:-@\[-`{-~0-9０-９]+$/;
+const INFL = new Set(["動詞", "形容詞", "助動詞"]);
+const hira = x => x.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+async function gunzip(buf) { return new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()); }
+async function getBin(base, name) {                 // a file may be whole (name.bin) or in numbered parts (name.0.bin, …)
+  const parts = [];
+  for (let i = 0; i < 40; i++) { const r = await fetch(`${base}${name}.${i}.bin`).catch(() => null); if (!r || !r.ok) break; parts.push(await r.arrayBuffer()); }
+  if (parts.length) return new Blob(parts).arrayBuffer();
+  const r = await fetch(`${base}${name}.bin`); if (!r.ok) throw new Error(name + ".bin " + r.status); return r.arrayBuffer();
+}
+function knownWords() {                             // the ereader's known-word list on this device, read only
+  return new Promise(resolve => {
+    const none = () => resolve([]);
+    if (!indexedDB.databases) return none();        // without this call we could not tell whether the ereader has a database here
+    indexedDB.databases().then(list => {
+      if (!list.some(d => d.name === "gyokan")) return none();
+      const rq = indexedDB.open("gyokan");
+      rq.onerror = none; rq.onupgradeneeded = () => { try { rq.transaction.abort(); } catch {} };
+      rq.onsuccess = () => { const db = rq.result;
+        try { if (!db.objectStoreNames.contains("kv")) { db.close(); return none(); }
+          const g = db.transaction("kv", "readonly").objectStore("kv").get("known");
+          g.onsuccess = () => { db.close(); resolve((g.result && g.result.words) || []); }; g.onerror = () => { db.close(); none(); };
+        } catch { db.close(); none(); } };
+    }, none);
+  });
+}
+function dictStart() {
+  if (Dict.ready) return Dict.ready;
+  Dict.state = "loading";
+  Dict.ready = (async () => {
+    const base = cfg.dictBase;
+    const [jm, kb, known] = await Promise.all([getBin(base, "jmdict"), getBin(base, "kuromoji"), knownWords()]);
+    Dict.known = new Set(known);
+    const B = await gunzip(jm); let n = 0; for (let i = 0; i < B.length; i++) if (B[i] === 10) n++;
+    const L = new Uint32Array(n + 1); let k = 0; L[k++] = 0; for (let i = 0; i < B.length; i++) if (B[i] === 10) L[k++] = i + 1;
+    const head = dec8.decode(B.subarray(0, L[1] - 1)).split(" "); if (head[0] !== "GYOKAN1") throw new Error("unexpected dictionary format");
+    Dict.bytes = B; Dict.lines = L; Dict.E = +head[1]; Dict.K = +head[2];
+    const hl = new DataView(kb).getUint32(0, true), hdr = JSON.parse(dec8.decode(new Uint8Array(kb, 4, hl))), off = 4 + hl;
+    window.__gyokanDict = async url => { const p = hdr[url.split("/").pop()]; if (!p) throw new Error("missing " + url); return (await gunzip(kb.slice(off + p[0], off + p[0] + p[1]))).buffer; };
+    await new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = base + "kuromoji.js"; sc.onload = res; sc.onerror = () => rej(new Error("kuromoji.js")); document.head.append(sc); });
+    Dict.tok = await new Promise((res, rej) => kuromoji.builder({ dicPath: "dict" }).build((e, t) => e ? rej(e) : res(t)));
+    Dict.state = "ready";
+  })().catch(e => { Dict.state = "error"; Dict.error = String(e && e.message || e); });
+  return Dict.ready;
+}
+function dictFind(word) {                           // entry numbers for a key, by binary search over the sorted key lines
+  if (!Dict.bytes || !word) return null; const q = enc8.encode(word), B = Dict.bytes, L = Dict.lines; let lo = Dict.E + 1, hi = Dict.E + Dict.K;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; let p = L[mid], i = 0, c = 0;
+    for (;; i++, p++) { const a = B[p], ae = a === 9, be = i >= q.length; if (ae || be) { c = ae && be ? 0 : (ae ? -1 : 1); break; } if (a !== q[i]) { c = a < q[i] ? -1 : 1; break; } }
+    if (c === 0) { const raw = dec8.decode(B.subarray(p + 1, L[mid + 1] - 1)).split(","), ids = raw.map(x => parseInt(x[0] === "~" ? x.slice(1) : x, 36)); ids.weak = raw.every(x => x[0] === "~"); return ids; }
+    if (c < 0) lo = mid + 1; else hi = mid - 1; }
+  return null;
+}
+function dictEntry(i) { const L = Dict.lines, f = dec8.decode(Dict.bytes.subarray(L[i + 1], L[i + 2] - 1)).split("\t");
+  return { k: f[0] ? f[0].split(";") : [], r: f[1].split(";"), common: f[2] === "1", senses: f[3].split("\x1f").map(x => { const p = x.split("|"); return { pos: p[0], misc: p[1], gloss: p.slice(2).join("|") }; }) }; }
+function furiParts(surf, read) {                    // which part of a reading sits over which kanji: 食べ + たべ gives 食=た
+  const segs = []; let i = 0; while (i < surf.length) { const k = KANJI.test(surf[i]); let j = i; while (j < surf.length && KANJI.test(surf[j]) === k) j++; segs.push([i, j, k]); i = j; }
+  let re = "^"; for (const [a, b, k] of segs) re += k ? "(.+?)" : hira(surf.slice(a, b)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let m = null; try { m = read.match(new RegExp(re + "$")); } catch {}
+  if (!m) return [[0, surf.length, read]]; let gi = 1; return segs.filter(x => x[2]).map(x => [x[0], x[1], m[gi++]]);
+}
+// One sentence -> tokens (for furigana) and dictionary words (for look-up), with character positions.
+function analyse(text) {
+  if (Dict.state !== "ready") return null;
+  let A = Dict.cache.get(text); if (A) return A;
+  const raw = Dict.tok.tokenize(text), toks = []; let cur = 0;
+  for (const t of raw) { let s = text.indexOf(t.surface_form, cur); if (s < 0) s = cur; cur = s + t.surface_form.length;
+    toks.push({ s, e: cur, surf: t.surface_form, lemma: t.basic_form && t.basic_form !== "*" ? t.basic_form : t.surface_form,
+                read: t.reading ? hira(t.reading) : "", pos: t.pos, d1: t.pos_detail_1 }); }
+  const words = [], n = toks.length, skip = t => t.pos === "記号" || NOWORD.test(t.surf);
+  for (let i = 0; i < n;) { const t = toks[i]; if (skip(t)) { i++; continue; }
+    let best = null;
+    for (let j = Math.min(n - 1, i + 3); j >= i && !best; j--) {
+      if (toks.slice(i + 1, j + 1).some(skip)) continue;
+      const pre = toks.slice(i, j).map(x => x.surf).join(""), a = pre + toks[j].surf, b = pre + toks[j].lemma;
+      for (const c of (INFL.has(toks[j].pos) ? [b, a] : [a, b])) { if (c.length > 18) continue; const ids = dictFind(c);
+        if (ids && (j === i || (!ids.weak && c.length > 2))) { best = { j, key: c, ids }; break; } }
+    }
+    let j = best ? best.j : i;
+    if (INFL.has(toks[j].pos)) while (j + 1 < n) { const x = toks[j + 1];   // 食べ + られ + た stays one word
+      if (x.pos === "助動詞" || (x.pos === "動詞" && x.d1 === "接尾") || (x.pos === "助詞" && x.d1 === "接続助詞" && /^(て|で|ば|ちゃ|じゃ)$/.test(x.surf))) j++; else break; }
+    words.push({ s: t.s, e: toks[j].e, key: best ? best.key : t.lemma, ids: best ? best.ids : null }); i = j + 1; }
+  A = { toks, words }; Dict.cache.set(text, A); return A;
+}
+function isKnown(tok, word) { const K = Dict.known; return K.has(tok.lemma) || K.has(tok.surf) || !!(word && K.has(word.key)); }
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -125,53 +311,15 @@ function clock(ms) {
   const s = Math.max(0, Math.floor(ms / 1000)), hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
   return (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0");
 }
-let stopPlayer = () => {};
-function show(node) { stopPlayer(); stopPlayer = () => {}; view.replaceChildren(node); view.scrollTop = 0; }
+function ago(iso) { const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000); return isNaN(m) ? "" : m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; }
+function youtubeId(text) { const m = String(text).match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([0-9A-Za-z_-]{11})/) || String(text).trim().match(/^([0-9A-Za-z_-]{11})$/); return m ? m[1] : null; }
+let leaveView = () => {};
+function show(node) { leaveView(); leaveView = () => {}; view.replaceChildren(node); view.scrollTop = 0; }
 
 // ---------------------------------------------------------------------------
-// Library
-// ---------------------------------------------------------------------------
-async function showLibrary() {
-  const box = h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading the library…"));
-  show(box);
-  try {
-    const index = await gh("index.json");
-    const pos = LS.get("kikitori2.pos", {});
-    const cards = (index.items || []).map(it => h("button", { class: "card", onclick: () => { location.hash = "#/play/" + it.id; } },
-      h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
-      h("div", { class: "t" }, it.title),
-      h("div", { class: "m" }, it.channel, " · ", clock(it.duration_ms),
-        it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
-        pos[it.id] ? h("span", { class: "badge" }, "at " + clock(pos[it.id] * 1000)) : null)));
-    box.replaceChildren(cards.length ? h("div", { class: "cards" }, cards) : h("p", { class: "note" }, "The library is empty."));
-  } catch (e) {
-    if (e.message === "no-token") return showSettings("Connect the library first.");
-    box.replaceChildren(h("p", { class: "note err" }, String(e.message || e)));
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Settings
-// ---------------------------------------------------------------------------
-function showSettings(msg) {
-  const tk = token();
-  const inp = h("input", { type: "password", placeholder: "github_pat_…", autocomplete: "off", spellcheck: "false" });
-  const state = tk.value ? "Connected, using the token saved by " + tk.from + "."
-    : tk.from === "locked" ? "The first Kikitori has a token on this device, but it is locked with a passphrase, so paste the token here."
-    : "Not connected on this device yet.";
-  show(h("div", { class: "wrap form" },
-    msg ? h("p", { class: "note err" }, msg) : null,
-    h("p", { class: "note" }, "Captions are read from your private repository ", h("b", {}, cfg.owner + "/" + cfg.repo), ", folder ", h("b", {}, cfg.dir), ". ", state),
-    h("label", {}, "GitHub token (the same one the first Kikitori uses works)"), inp,
-    h("div", { class: "row", style: "margin-top:.8rem" },
-      h("button", { onclick: () => { const v = inp.value.trim(); if (v) { LS.set("kikitori2.token", v); location.hash = "#/"; showLibrary(); } } }, "Save and open the library"),
-      h("button", { class: "plain", onclick: () => { localStorage.removeItem("kikitori2.token"); showSettings("Removed this app's own token."); } }, "Forget this app's token")),
-    h("p", { class: "note", style: "margin-top:1.5rem" }, "To make a token: GitHub › Settings › Developer settings › Fine-grained tokens › Generate new token. Repository access: only ",
-      cfg.repo, ". Permissions: Contents, read and write. The token stays in this browser.")));
-}
-
-// ---------------------------------------------------------------------------
-// Player: YouTube's own embedded player with our captions beside it
+// Player. mountPlayer(container, item, hooks) -> unmount()
+//   item  {id, youtube, title, sentences: [{t0, t1, text, w: [[text, t0, t1], …]}]}, times in ms
+//   hooks {start: seconds to begin at, onPosition(seconds, worthSending), onLeave()}; all optional
 // ---------------------------------------------------------------------------
 let ytReady = null;
 function loadYT() {
@@ -187,14 +335,8 @@ function loadYT() {
   return ytReady;
 }
 
-async function showPlayer(id) {
-  const box = h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading captions…"));
-  show(box);
-  let item;
-  try { item = await gh("items/" + id + ".json"); await loadYT(); }
-  catch (e) { if (e.message === "no-token") return showSettings("Connect the library first."); box.replaceChildren(h("p", { class: "note err" }, String(e.message || e))); return; }
-
-  const S = item.sentences;                       // [{t0, t1, text, w: [[text, t0, t1], …]}], times in ms
+function mountPlayer(container, item, hooks = {}) {
+  const S = item.sentences;
   const holder = h("div", {}), video = h("div", { class: "video" }, holder);
   const nowline = h("div", { class: "nowline" }, h("span", { class: "none" }, item.title, h("br"),
     "Tap the video once to start it. After that, the buttons and the lines control it."));
@@ -202,33 +344,31 @@ async function showPlayer(id) {
   const rows = S.map((s, i) => h("div", { class: "ln", onclick: () => { jump(i); } }, h("span", { class: "tm" }, clock(s.t0)), h("span", {}, s.text)));
   lines.append(...rows);
 
+  let player = {}, ready = false, playing = false, everPlayed = false, cur = -1, loop = null, shown = null, pin = null, sheet = null, follow = true, lastScroll = 0;
+  const seen = { t: 0, at: 0 };                    // the last time the player reported, and when it did
+
   const bPlay = h("button", { onclick: () => toggle() }, "▶︎ Play");
   const bLoop = h("button", { onclick: () => { loop = loop == null ? Math.max(0, cur) : null; bLoop.classList.toggle("on", loop != null); } }, "Loop line");
-  const sel = h("select", { onchange: () => { cfg.rate = +sel.value; saveCfg(); if (player.setPlaybackRate) player.setPlaybackRate(cfg.rate); } },
+  const sel = h("select", { "aria-label": "speed", onchange: () => { cfg.rate = +sel.value; saveCfg(); if (player.setPlaybackRate) player.setPlaybackRate(cfg.rate); } },
     [0.5, 0.75, 1, 1.25, 1.5].map(r => h("option", { value: r, selected: r === cfg.rate ? "" : null }, r + "×")));
-  const off = h("span", { class: "off" });
-  const showOff = () => { off.textContent = "captions " + (cfg.offsetMs === 0 ? "±0" : (cfg.offsetMs > 0 ? "+" : "") + cfg.offsetMs) + " ms"; };
-  const nudge = d => { cfg.offsetMs += d; saveCfg(); showOff(); };
-  showOff();
+  const FURI = { unknown: "ふりがな: new words", all: "ふりがな: all", off: "ふりがな: off" };
+  const bFuri = h("button", { title: "furigana", onclick: () => { cfg.furi = { unknown: "all", all: "off", off: "unknown" }[cfg.furi]; saveCfg(); bFuri.textContent = FURI[cfg.furi]; } }, FURI[cfg.furi]);
   const controls = h("div", { class: "controls" },
-    h("button", { onclick: () => jump(Math.max(0, cur - 1)) }, "⏮"), h("button", { onclick: () => jump(Math.max(0, cur)) }, "↺"),
-    bPlay, h("button", { onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel,
-    h("button", { class: "plain", title: "captions earlier", onclick: () => nudge(-50) }, "−"), off,
-    h("button", { class: "plain", title: "captions later", onclick: () => nudge(50) }, "+"));
-  show(h("div", { class: "player" }, video, nowline, controls, lines));
-
-  let player = {}, ready = false, playing = false, cur = -1, loop = null, shownWords = null, lastScroll = 0;
-  const seen = { t: 0, at: 0 };                    // last time the player reported, and when
-  let follow = true;
+    h("button", { "aria-label": "previous line", onclick: () => jump(Math.max(0, cur - 1)) }, "⏮"),
+    h("button", { "aria-label": "replay line", onclick: () => jump(Math.max(0, cur)) }, "↺"), bPlay,
+    h("button", { "aria-label": "next line", onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel, bFuri);
+  const grid = h("div", { class: "player" }, video, nowline, controls, lines);
+  container.replaceChildren(grid);
   lines.addEventListener("pointerdown", () => { follow = false; lastScroll = performance.now(); });
   lines.addEventListener("wheel", () => { follow = false; lastScroll = performance.now(); }, { passive: true });
 
   player = new YT.Player(holder, {
     videoId: item.youtube, width: "100%", height: "100%",
-    playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, start: Math.floor((LS.get("kikitori2.pos", {})[id]) || 0) },
+    playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, start: Math.floor(hooks.start || 0) },
     events: {
       onReady: () => { ready = true; player.setPlaybackRate(cfg.rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
-      onStateChange: e => { playing = e.data === 1; bPlay.textContent = playing ? "⏸ Pause" : "▶︎ Play"; seen.at = 0; },
+      onStateChange: e => { const was = playing; playing = e.data === 1; if (playing) everPlayed = true;
+        bPlay.textContent = playing ? "⏸ Pause" : "▶︎ Play"; seen.at = 0; if (was && !playing) report(true); },
       onError: e => { nowline.replaceChildren(h("span", { class: "none err" }, [101, 150].includes(e.data)
         ? "This video's owner does not allow it to be played inside other sites." : "YouTube could not play this video (error " + e.data + ").")); },
     },
@@ -237,9 +377,11 @@ async function showPlayer(id) {
   function toggle() { if (!ready) return; playing ? player.pauseVideo() : player.playVideo(); }
   function jump(i) {
     if (!ready || i < 0) return;
+    closeSheet(false);
     if (loop != null) loop = i;
-    const sec = Math.max(0, (S[i].t0 + cfg.offsetMs) / 1000 - 0.05);
+    const sec = Math.max(0, (S[i].t0 + cfg.offsetMs - cfg.leadMs) / 1000 - 0.05);
     player.seekTo(sec, true); seen.t = sec; seen.at = performance.now(); follow = true;
+    pin = { i, until: performance.now() + cfg.leadMs + 1500 };   // the lead-in must not light up the line before
     if (!playing) player.playVideo();
   }
   // The player reports its time a few times a second; between reports the clock is carried forward.
@@ -249,56 +391,207 @@ async function showPlayer(id) {
     const drift = playing ? Math.min(0.5, (n - seen.at) / 1000) * cfg.rate : 0;
     return (seen.t + drift) * 1000 - cfg.offsetMs;
   }
-  function find(t) {                               // last sentence that has started
+  function find(t) {                               // the last sentence that has started
     let lo = 0, hi = S.length - 1, ans = -1;
     while (lo <= hi) { const mid = (lo + hi) >> 1; if (S[mid].t0 <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
     return ans;
   }
+  // The current line, drawn as tappable pieces. Each piece knows when it is said (from the aligner's word times),
+  // and, once the dictionary is ready, carries furigana and belongs to a dictionary word.
+  function drawLine(i) {
+    const s = S[i], text = s.text, when = new Array(text.length).fill(s.t0); let p = 0;
+    for (const [w, t0] of s.w) { const at = text.indexOf(w, p); if (at < 0) continue; for (let k = at; k < at + w.length; k++) when[k] = t0; p = at + w.length; }
+    for (let k = 1; k < text.length; k++) if (when[k] < when[k - 1]) when[k] = when[k - 1];
+    const A = analyse(text), spans = [];
+    const piece = (a, b, tok, word) => { const sp = h("span", { class: "w" }); sp._t = when[a]; sp._word = word || null;
+      const surf = text.slice(a, b);
+      if (tok && tok.read && KANJI.test(surf) && cfg.furi !== "off" && (cfg.furi === "all" || !isKnown(tok, word))) {
+        let q = 0; for (const [x, y, r] of furiParts(surf, tok.read)) { if (x > q) sp.append(surf.slice(q, x)); sp.append(h("ruby", {}, surf.slice(x, y), h("rt", {}, r))); q = y; }
+        if (q < surf.length) sp.append(surf.slice(q));
+      } else sp.textContent = surf;
+      if (word) sp.addEventListener("click", ev => { ev.stopPropagation(); lookUp(word, spans); });
+      spans.push(sp); };
+    if (A) { let q = 0; const wordAt = c => A.words.find(w => w.s <= c && c < w.e);
+      for (const t of A.toks) { if (t.s > q) piece(q, t.s); piece(t.s, t.e, t, wordAt(t.s)); q = t.e; }
+      if (q < text.length) piece(q, text.length);
+    } else { let q = 0; for (const [w] of s.w) { const at = text.indexOf(w, q); if (at < 0) continue; if (at > q) piece(q, at); piece(at, at + w.length); q = at + w.length; }
+      if (q < text.length) piece(q, text.length); }
+    nowline.replaceChildren(...spans);
+    shown = { i, spans, analysed: !!A, furi: cfg.furi };
+  }
+  function lookUp(word, spans) {
+    const carried = sheet ? sheet._resume : false;
+    closeSheet(false);
+    const resume = playing || carried; if (playing) player.pauseVideo();
+    for (const sp of spans) sp.classList.toggle("pick", sp._word === word);
+    const entries = (word.ids || []).slice(0, 4).map(dictEntry);
+    sheet = h("div", { class: "sheet", onclick: ev => ev.stopPropagation() },
+      h("div", { class: "hd" }, h("span", { class: "hw" }, word.key), h("span", { style: "flex:1" }),
+        h("button", { onclick: () => closeSheet(true) }, resume ? "Close and play" : "Close")),
+      entries.length ? entries.map(en => h("div", { class: "en" },
+        h("div", {}, h("span", { class: "rd" }, en.r.slice(0, 3).join("・")), en.k.length ? h("span", { class: "note" }, "　" + en.k.slice(0, 4).join("・")) : null,
+          en.common ? h("span", { class: "tag", style: "margin-left:.6rem" }, "common") : null),
+        en.senses.slice(0, 4).map(x => h("div", { class: "sense" }, h("span", { class: "pos" }, x.pos), x.gloss))))
+        : h("p", { class: "note" }, "Not in the dictionary."),
+      h("p", { class: "note", style: "margin:.8rem 0 0;font-size:.72rem" }, "JMdict, © EDRDG, CC BY-SA"));
+    sheet._resume = resume;
+    grid.append(sheet);
+  }
+  function closeSheet(resume) {
+    if (!sheet) return; const again = resume && sheet._resume; sheet.remove(); sheet = null;
+    if (shown) for (const sp of shown.spans) sp.classList.remove("pick");
+    if (again && ready) player.playVideo();
+  }
+  const outside = () => closeSheet(false);
+  document.addEventListener("click", outside);
+
   function paint(i) {
     if (cur >= 0) rows[cur].classList.remove("cur");
     for (let k = Math.max(0, Math.min(cur, i)); k <= Math.max(cur, i) && k < S.length; k++) rows[k].classList.toggle("past", k < i);
-    cur = i;
-    if (i < 0) { shownWords = null; return; }
+    cur = i; shown = null;
+    if (i < 0) return;
     rows[i].classList.add("cur");
-    shownWords = S[i].w.map(w => h("span", { class: "w" }, w[0]));
-    nowline.replaceChildren(...shownWords);
     if (!follow && performance.now() - lastScroll > 4000) follow = true;
     if (follow) rows[i].scrollIntoView({ block: "center", behavior: "smooth" });
   }
-  let raf = 0, saved = 0;
+  let raf = 0, saved = 0, sent = performance.now();
+  function report(force) {                          // tell the host where we are: often to remember, seldom to send
+    if (!ready || !everPlayed || !hooks.onPosition) return;
+    const n = performance.now();
+    if (!force && n - saved < 5000) return;
+    saved = n;
+    const send = force || n - sent > 120000;
+    if (send) sent = n;
+    hooks.onPosition(seen.t, send);
+  }
   function tick() {
     raf = requestAnimationFrame(tick);
     if (!ready) return;
     const t = captionTime();
     if (loop != null && playing && t > S[loop].t1 + 150) { jump(loop); return; }
-    const i = find(t);
+    let i = find(t);
+    if (pin) { if (t >= S[pin.i].t0 || performance.now() > pin.until) pin = null; else i = pin.i; }
     if (i !== cur) paint(i);
-    if (shownWords) for (let k = 0; k < shownWords.length; k++) shownWords[k].classList.toggle("said", S[i].w[k][1] <= t);
-    if (playing && performance.now() - saved > 5000) { saved = performance.now(); const p = LS.get("kikitori2.pos", {}); p[id] = Math.floor(seen.t); LS.set("kikitori2.pos", p); }
+    if (i >= 0 && !sheet && (!shown || shown.i !== i || shown.furi !== cfg.furi || (!shown.analysed && Dict.state === "ready"))) drawLine(i);
+    if (shown && shown.i === i) for (const sp of shown.spans) sp.classList.toggle("said", sp._t <= t);
+    if (playing) report(false);
   }
   tick();
+  dictStart();
   const keys = e => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
     if (e.code === "Space") { e.preventDefault(); toggle(); }
     else if (e.code === "ArrowLeft") jump(Math.max(0, cur - 1));
     else if (e.code === "ArrowRight") jump(Math.min(S.length - 1, cur + 1));
     else if (e.code === "ArrowUp") jump(Math.max(0, cur));
+    else if (e.code === "Escape") closeSheet(true);
   };
   document.addEventListener("keydown", keys);
-  stopPlayer = () => { cancelAnimationFrame(raf); document.removeEventListener("keydown", keys); try { player.destroy(); } catch {} };
-  window.__k2 = { get cur() { return cur; }, get playing() { return playing; }, captionTime, S };   // for automated checks
+  window.__k2 = { get cur() { return cur; }, get playing() { return playing; }, captionTime, S, Dict };   // for automated checks
+  return () => { report(true); cancelAnimationFrame(raf); closeSheet(false); document.removeEventListener("keydown", keys);
+    document.removeEventListener("click", outside); try { player.destroy(); } catch {} if (hooks.onLeave) hooks.onLeave(); };
 }
 
 // ---------------------------------------------------------------------------
-// Routing
+// Views
 // ---------------------------------------------------------------------------
+const STATE_TEXT = { queued: "Waiting for the PC", running: "Working", done: "Done", error: "Failed" };
+async function showLibrary() {
+  const box = h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading the library…"));
+  show(box);
+  try {
+    const [index, inbox, status] = await Promise.all([ghRaw("index.json"), ghDir("inbox"), ghMeta("status.json").catch(() => null), Progress.pull()]);
+    const have = new Set((index.items || []).map(it => it.id)), st = (status && status.json) || {}, reqs = st.requests || {};
+    const link = h("input", { type: "url", placeholder: "Paste a YouTube link to add it", "aria-label": "YouTube link" });
+    const msg = h("p", { class: "note", style: "margin:.2rem 0 0" },
+      st.worker && st.worker.seen ? "The PC last checked for new links " + ago(st.worker.seen) + "." : "The PC has not checked in yet. New links wait until its worker is running.");
+    const add = async () => {
+      const id = youtubeId(link.value);
+      if (!id) { msg.textContent = "That does not look like a YouTube link."; msg.className = "note err"; return; }
+      if (have.has(id)) { location.hash = "#/play/" + id; return; }
+      msg.className = "note"; msg.textContent = "Sending…";
+      try {
+        const ok = await ghPut("inbox/" + id + ".json", { youtube: id, url: "https://youtu.be/" + id, requested: new Date().toISOString(), device: DEVICE }, null, "Request " + id);
+        if (ok) { showLibrary(); return; }
+        msg.textContent = "That video is already waiting.";
+      } catch (e) { msg.textContent = String(e.message || e); msg.className = "note err"; }
+    };
+    link.addEventListener("keydown", e => { if (e.key === "Enter") add(); });
+    const waiting = inbox.filter(n => n.endsWith(".json")).map(n => n.slice(0, -5)).filter(id => !have.has(id));
+    const failed = Object.keys(reqs).filter(id => reqs[id].state === "error" && !have.has(id) && !waiting.includes(id));
+    const pend = [...waiting, ...failed].map(id => { const r = reqs[id] || { state: "queued" };
+      return h("div", { class: "pend" }, h("span", { class: "st" + (r.state === "error" ? " bad" : "") }, STATE_TEXT[r.state] || r.state),
+        h("span", {}, r.title || ("youtu.be/" + id)), h("span", { class: "u" }, [r.detail, r.updated ? ago(r.updated) : ""].filter(Boolean).join(" · "))); });
+    const cards = (index.items || []).map(it => h("button", { class: "card", onclick: () => { location.hash = "#/play/" + it.id; } },
+      h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
+      h("div", { class: "t" }, it.title),
+      h("div", { class: "m" }, it.channel, " · ", clock(it.duration_ms),
+        it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
+        Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null)));
+    box.replaceChildren(h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), msg,
+      pend.length ? h("div", { class: "pending" }, pend) : null,
+      cards.length ? h("div", { class: "cards" }, cards) : h("p", { class: "note" }, "The library is empty."));
+    if (waiting.length) { const timer = setTimeout(() => { if (location.hash === "" || location.hash === "#/") showLibrary(); }, 30000); leaveView = () => clearTimeout(timer); }
+  } catch (e) {
+    if (e.message === "no-token") return showSettings("Connect the library first.");
+    box.replaceChildren(h("p", { class: "note err" }, String(e.message || e)));
+  }
+}
+
+async function showPlayer(id) {
+  const box = h("div", { style: "height:100%" }, h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading captions…")));
+  show(box);
+  let item;
+  try { [item] = await Promise.all([ghRaw("items/" + id + ".json"), loadYT(), Progress.pull()]); }
+  catch (e) { if (e.message === "no-token") return showSettings("Connect the library first."); box.replaceChildren(h("div", { class: "wrap" }, h("p", { class: "note err" }, String(e.message || e)))); return; }
+  if (location.hash !== "#/play/" + id) return;      // the user moved on while it loaded
+  leaveView = mountPlayer(box, item, {
+    start: Progress.get(id),
+    onPosition: (sec, send) => { Progress.set(id, sec); if (send) Progress.push(); },
+    onLeave: () => Progress.push(),
+  });
+}
+
+function stepper(label, get, set, step, unit) {
+  const out = h("span", { class: "step" }), draw = () => { const v = get(); out.textContent = (v > 0 ? "+" : "") + v + " " + unit; };
+  draw();
+  return h("div", { class: "row" }, h("button", { "aria-label": label + " less", onclick: () => { set(get() - step); saveCfg(); draw(); } }, "−"), out,
+    h("button", { "aria-label": label + " more", onclick: () => { set(get() + step); saveCfg(); draw(); } }, "+"));
+}
+function showSettings(msg) {
+  const tk = token();
+  const inp = h("input", { type: "password", placeholder: "github_pat_…", autocomplete: "off", spellcheck: "false" });
+  const state = tk.value ? "Connected, using the token saved by " + tk.from + "."
+    : tk.from === "locked" ? "The first Kikitori has a token on this device, but it is locked with a passphrase, so paste the token here."
+    : "Not connected on this device yet.";
+  show(h("div", { class: "wrap form" },
+    msg ? h("p", { class: "note err" }, msg) : null,
+    h("h2", {}, "Library"),
+    h("p", { class: "note" }, "Captions and your place in each video are kept in your private repository ", h("b", {}, cfg.owner + "/" + cfg.repo), ", folder ", h("b", {}, cfg.dir), ". ", state),
+    h("label", {}, "GitHub token (the same one the first Kikitori uses works)"), inp,
+    h("div", { class: "row", style: "margin-top:.8rem" },
+      h("button", { onclick: () => { const v = inp.value.trim(); if (v) { LS.set("kikitori2.token", v); location.hash = "#/"; showLibrary(); } } }, "Save and open the library"),
+      h("button", { class: "plain", onclick: () => { localStorage.removeItem("kikitori2.token"); showSettings("Removed this app's own token."); } }, "Forget this app's token")),
+    h("p", { class: "note" }, "To make a token: GitHub › Settings › Developer settings › Fine-grained tokens › Generate new token. Repository access: only ",
+      cfg.repo, ". Permissions: Contents, read and write. The token stays in this browser."),
+    h("h2", {}, "This device"),
+    h("label", {}, "Jump lead-in: how much before a line's start a jump lands. Raise it if the first syllables of a line are cut off; lower it if you hear the end of the line before."),
+    stepper("lead-in", () => cfg.leadMs, v => { cfg.leadMs = Math.max(0, Math.min(1500, v)); }, 50, "ms"),
+    h("label", {}, "Caption timing: plus if the highlighting runs ahead of the sound, minus if it lags behind."),
+    stepper("caption timing", () => cfg.offsetMs, v => { cfg.offsetMs = Math.max(-2000, Math.min(2000, v)); }, 50, "ms"),
+    h("h2", {}, "Dictionary and furigana"),
+    h("p", { class: "note" }, "Look-up and furigana use the ereader's dictionary files on this site, and its known-word list on this device (",
+      Dict.state === "ready" ? Dict.known.size + " known words found" : Dict.state === "error" ? "not available: " + Dict.error : "loaded when a video is opened",
+      "). Dictionary data: JMdict, property of the Electronic Dictionary Research and Development Group, used under the Creative Commons Attribution-ShareAlike licence. Word splitting: kuromoji.js (Apache License 2.0) with the mecab-ipadic dictionary.")));
+}
+
 function route() {
   const m = location.hash.match(/^#\/play\/([\w-]+)$/);
   if (m) return showPlayer(m[1]);
   if (location.hash === "#/settings") return showSettings();
   return showLibrary();
 }
-document.getElementById("navLib").onclick = () => { location.hash = "#/"; };
+document.getElementById("navLib").onclick = () => { if (location.hash === "#/" || location.hash === "") route(); else location.hash = "#/"; };
 document.getElementById("navSet").onclick = () => { location.hash = "#/settings"; };
 window.addEventListener("hashchange", route);
 route();
