@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>聞き取り 2</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --line: #2b2f38; --text: #e9e6df; --dim: #8d919b;
+    --accent: #f2b84b; --said: #f2b84b; --now: #262a33; --warn: #e2725b;
+    font-family: "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+  body { display: flex; flex-direction: column; -webkit-text-size-adjust: 100%; }
+  header { display: flex; align-items: center; gap: .75rem; padding: .6rem 1rem; border-bottom: 1px solid var(--line);
+           padding-top: calc(.6rem + env(safe-area-inset-top)); }
+  header h1 { font-size: 1rem; margin: 0; font-weight: 600; letter-spacing: .04em; }
+  header h1 small { color: var(--dim); font-weight: 400; margin-left: .4rem; }
+  header .sp { flex: 1; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .45rem .8rem; cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button.on { background: var(--accent); color: #14161a; border-color: var(--accent); }
+  button.plain { background: none; border: none; color: var(--dim); padding: .3rem .5rem; }
+  select { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .45rem .5rem; }
+  main { flex: 1; min-height: 0; overflow: auto; }
+  .wrap { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+  .note { color: var(--dim); font-size: .9rem; line-height: 1.6; }
+  .err { color: var(--warn); }
+
+  /* library */
+  .cards { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; overflow: hidden; cursor: pointer; text-align: left; padding: 0; }
+  .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
+  .card .t { padding: .7rem .8rem .2rem; font-size: .95rem; line-height: 1.45; }
+  .card .m { padding: 0 .8rem .8rem; color: var(--dim); font-size: .8rem; }
+  .badge { display: inline-block; border: 1px solid var(--line); border-radius: 1rem; padding: 0 .5rem; margin-left: .3rem; font-size: .72rem; }
+
+  /* settings */
+  .form label { display: block; margin: 1rem 0 .3rem; color: var(--dim); font-size: .85rem; }
+  .form input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .55rem .7rem; }
+  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+
+  /* player */
+  .player { display: grid; height: 100%; grid-template-rows: auto auto auto 1fr; }
+  .video { background: #000; width: 100%; max-height: 46vh; aspect-ratio: 16/9; margin: 0 auto; }
+  .video > div, .video iframe { width: 100%; height: 100%; display: block; border: 0; }
+  .nowline { padding: .8rem 1rem .5rem; min-height: 4.6rem; font-size: 1.35rem; line-height: 1.6; text-align: center; }
+  .nowline .w.said { color: var(--said); }
+  .nowline .none { color: var(--dim); font-size: .95rem; }
+  .controls { display: flex; gap: .4rem; justify-content: center; align-items: center; flex-wrap: wrap; padding: .2rem .6rem .7rem; border-bottom: 1px solid var(--line); }
+  .controls .off { color: var(--dim); font-size: .8rem; min-width: 5.2rem; text-align: center; }
+  .lines { overflow: auto; padding: .4rem 0 40vh; -webkit-overflow-scrolling: touch; }
+  .ln { display: flex; gap: .8rem; padding: .45rem 1rem; cursor: pointer; line-height: 1.6; border-left: 3px solid transparent; }
+  .ln:hover { background: var(--panel); }
+  .ln .tm { color: var(--dim); font-size: .75rem; min-width: 3rem; padding-top: .3rem; font-variant-numeric: tabular-nums; }
+  .ln.cur { background: var(--now); border-left-color: var(--accent); }
+  .ln.past { color: var(--dim); }
+  @media (min-width: 62rem) {
+    .player { grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr); grid-template-rows: auto auto 1fr; }
+    .video { grid-column: 1; grid-row: 1; max-height: 62vh; }
+    .nowline { grid-column: 1; grid-row: 2; font-size: 1.6rem; }
+    .controls { grid-column: 1; grid-row: 3; align-self: start; border-bottom: 0; }
+    .lines { grid-column: 2; grid-row: 1 / span 3; border-left: 1px solid var(--line); padding-bottom: 60vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>聞き取り <small>2 · test build</small></h1>
+  <span class="sp"></span>
+  <button id="navLib">Library</button>
+  <button id="navSet">Settings</button>
+</header>
+<main id="view"></main>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// Settings and the GitHub connection. The app is a static page; captions live in a
+// private repository and are read with a token that stays in this browser.
+// ---------------------------------------------------------------------------
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, rate: 1 }, LS.get("kikitori2.settings", {}));
+function saveCfg() { LS.set("kikitori2.settings", cfg); }
+
+function token() {
+  const own = LS.get("kikitori2.token", "");
+  if (own) return { value: own, from: "this app" };
+  // The first Kikitori, on the same site, may already hold a token for the same repository.
+  const old = LS.get("kikitori.keys", null);
+  if (old && !old.enc && typeof old.github === "string" && old.github) return { value: old.github, from: "the first Kikitori on this device" };
+  return { value: "", from: old && old.enc ? "locked" : "none" };
+}
+
+async function gh(path) {
+  const tk = token().value;
+  if (!tk) throw new Error("no-token");
+  const url = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.dir}/${path}`;
+  const res = await fetch(url, { cache: "no-store", headers: {
+    Authorization: `Bearer ${tk}`, Accept: "application/vnd.github.raw+json", "X-GitHub-Api-Version": "2022-11-28" } });
+  if (res.status === 401 || res.status === 403) throw new Error("GitHub refused the token (" + res.status + "). Check it in Settings.");
+  if (res.status === 404) throw new Error("Not found in the library repository: " + cfg.dir + "/" + path);
+  if (!res.ok) throw new Error("GitHub answered " + res.status);
+  return JSON.parse(await res.text());
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+const view = document.getElementById("view");
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v != null) e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return e;
+}
+function clock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
+  return (hh ? hh + ":" + String(mm).padStart(2, "0") : mm) + ":" + String(ss).padStart(2, "0");
+}
+let stopPlayer = () => {};
+function show(node) { stopPlayer(); stopPlayer = () => {}; view.replaceChildren(node); view.scrollTop = 0; }
+
+// ---------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------
+async function showLibrary() {
+  const box = h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading the library…"));
+  show(box);
+  try {
+    const index = await gh("index.json");
+    const pos = LS.get("kikitori2.pos", {});
+    const cards = (index.items || []).map(it => h("button", { class: "card", onclick: () => { location.hash = "#/play/" + it.id; } },
+      h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
+      h("div", { class: "t" }, it.title),
+      h("div", { class: "m" }, it.channel, " · ", clock(it.duration_ms),
+        it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
+        pos[it.id] ? h("span", { class: "badge" }, "at " + clock(pos[it.id] * 1000)) : null)));
+    box.replaceChildren(cards.length ? h("div", { class: "cards" }, cards) : h("p", { class: "note" }, "The library is empty."));
+  } catch (e) {
+    if (e.message === "no-token") return showSettings("Connect the library first.");
+    box.replaceChildren(h("p", { class: "note err" }, String(e.message || e)));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+function showSettings(msg) {
+  const tk = token();
+  const inp = h("input", { type: "password", placeholder: "github_pat_…", autocomplete: "off", spellcheck: "false" });
+  const state = tk.value ? "Connected, using the token saved by " + tk.from + "."
+    : tk.from === "locked" ? "The first Kikitori has a token on this device, but it is locked with a passphrase, so paste the token here."
+    : "Not connected on this device yet.";
+  show(h("div", { class: "wrap form" },
+    msg ? h("p", { class: "note err" }, msg) : null,
+    h("p", { class: "note" }, "Captions are read from your private repository ", h("b", {}, cfg.owner + "/" + cfg.repo), ", folder ", h("b", {}, cfg.dir), ". ", state),
+    h("label", {}, "GitHub token (the same one the first Kikitori uses works)"), inp,
+    h("div", { class: "row", style: "margin-top:.8rem" },
+      h("button", { onclick: () => { const v = inp.value.trim(); if (v) { LS.set("kikitori2.token", v); location.hash = "#/"; showLibrary(); } } }, "Save and open the library"),
+      h("button", { class: "plain", onclick: () => { localStorage.removeItem("kikitori2.token"); showSettings("Removed this app's own token."); } }, "Forget this app's token")),
+    h("p", { class: "note", style: "margin-top:1.5rem" }, "To make a token: GitHub › Settings › Developer settings › Fine-grained tokens › Generate new token. Repository access: only ",
+      cfg.repo, ". Permissions: Contents, read and write. The token stays in this browser.")));
+}
+
+// ---------------------------------------------------------------------------
+// Player: YouTube's own embedded player with our captions beside it
+// ---------------------------------------------------------------------------
+let ytReady = null;
+function loadYT() {
+  if (ytReady) return ytReady;
+  ytReady = new Promise((resolve, reject) => {
+    if (window.YT && window.YT.Player) return resolve();
+    window.onYouTubeIframeAPIReady = () => resolve();
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    s.onerror = () => { ytReady = null; reject(new Error("YouTube's player could not be loaded. Check the connection or a content blocker.")); };
+    document.head.append(s);
+  });
+  return ytReady;
+}
+
+async function showPlayer(id) {
+  const box = h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading captions…"));
+  show(box);
+  let item;
+  try { item = await gh("items/" + id + ".json"); await loadYT(); }
+  catch (e) { if (e.message === "no-token") return showSettings("Connect the library first."); box.replaceChildren(h("p", { class: "note err" }, String(e.message || e))); return; }
+
+  const S = item.sentences;                       // [{t0, t1, text, w: [[text, t0, t1], …]}], times in ms
+  const holder = h("div", {}), video = h("div", { class: "video" }, holder);
+  const nowline = h("div", { class: "nowline" }, h("span", { class: "none" }, item.title, h("br"),
+    "Tap the video once to start it. After that, the buttons and the lines control it."));
+  const lines = h("div", { class: "lines" });
+  const rows = S.map((s, i) => h("div", { class: "ln", onclick: () => { jump(i); } }, h("span", { class: "tm" }, clock(s.t0)), h("span", {}, s.text)));
+  lines.append(...rows);
+
+  const bPlay = h("button", { onclick: () => toggle() }, "▶︎ Play");
+  const bLoop = h("button", { onclick: () => { loop = loop == null ? Math.max(0, cur) : null; bLoop.classList.toggle("on", loop != null); } }, "Loop line");
+  const sel = h("select", { onchange: () => { cfg.rate = +sel.value; saveCfg(); if (player.setPlaybackRate) player.setPlaybackRate(cfg.rate); } },
+    [0.5, 0.75, 1, 1.25, 1.5].map(r => h("option", { value: r, selected: r === cfg.rate ? "" : null }, r + "×")));
+  const off = h("span", { class: "off" });
+  const showOff = () => { off.textContent = "captions " + (cfg.offsetMs === 0 ? "±0" : (cfg.offsetMs > 0 ? "+" : "") + cfg.offsetMs) + " ms"; };
+  const nudge = d => { cfg.offsetMs += d; saveCfg(); showOff(); };
+  showOff();
+  const controls = h("div", { class: "controls" },
+    h("button", { onclick: () => jump(Math.max(0, cur - 1)) }, "⏮"), h("button", { onclick: () => jump(Math.max(0, cur)) }, "↺"),
+    bPlay, h("button", { onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel,
+    h("button", { class: "plain", title: "captions earlier", onclick: () => nudge(-50) }, "−"), off,
+    h("button", { class: "plain", title: "captions later", onclick: () => nudge(50) }, "+"));
+  show(h("div", { class: "player" }, video, nowline, controls, lines));
+
+  let player = {}, ready = false, playing = false, cur = -1, loop = null, shownWords = null, lastScroll = 0;
+  const seen = { t: 0, at: 0 };                    // last time the player reported, and when
+  let follow = true;
+  lines.addEventListener("pointerdown", () => { follow = false; lastScroll = performance.now(); });
+  lines.addEventListener("wheel", () => { follow = false; lastScroll = performance.now(); }, { passive: true });
+
+  player = new YT.Player(holder, {
+    videoId: item.youtube, width: "100%", height: "100%",
+    playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, start: Math.floor((LS.get("kikitori2.pos", {})[id]) || 0) },
+    events: {
+      onReady: () => { ready = true; player.setPlaybackRate(cfg.rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
+      onStateChange: e => { playing = e.data === 1; bPlay.textContent = playing ? "⏸ Pause" : "▶︎ Play"; seen.at = 0; },
+      onError: e => { nowline.replaceChildren(h("span", { class: "none err" }, [101, 150].includes(e.data)
+        ? "This video's owner does not allow it to be played inside other sites." : "YouTube could not play this video (error " + e.data + ").")); },
+    },
+  });
+
+  function toggle() { if (!ready) return; playing ? player.pauseVideo() : player.playVideo(); }
+  function jump(i) {
+    if (!ready || i < 0) return;
+    if (loop != null) loop = i;
+    const sec = Math.max(0, (S[i].t0 + cfg.offsetMs) / 1000 - 0.05);
+    player.seekTo(sec, true); seen.t = sec; seen.at = performance.now(); follow = true;
+    if (!playing) player.playVideo();
+  }
+  // The player reports its time a few times a second; between reports the clock is carried forward.
+  function captionTime() {
+    const t = player.getCurrentTime ? player.getCurrentTime() : 0, n = performance.now();
+    if (t !== seen.t || !seen.at) { seen.t = t; seen.at = n; }
+    const drift = playing ? Math.min(0.5, (n - seen.at) / 1000) * cfg.rate : 0;
+    return (seen.t + drift) * 1000 - cfg.offsetMs;
+  }
+  function find(t) {                               // last sentence that has started
+    let lo = 0, hi = S.length - 1, ans = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (S[mid].t0 <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
+    return ans;
+  }
+  function paint(i) {
+    if (cur >= 0) rows[cur].classList.remove("cur");
+    for (let k = Math.max(0, Math.min(cur, i)); k <= Math.max(cur, i) && k < S.length; k++) rows[k].classList.toggle("past", k < i);
+    cur = i;
+    if (i < 0) { shownWords = null; return; }
+    rows[i].classList.add("cur");
+    shownWords = S[i].w.map(w => h("span", { class: "w" }, w[0]));
+    nowline.replaceChildren(...shownWords);
+    if (!follow && performance.now() - lastScroll > 4000) follow = true;
+    if (follow) rows[i].scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  let raf = 0, saved = 0;
+  function tick() {
+    raf = requestAnimationFrame(tick);
+    if (!ready) return;
+    const t = captionTime();
+    if (loop != null && playing && t > S[loop].t1 + 150) { jump(loop); return; }
+    const i = find(t);
+    if (i !== cur) paint(i);
+    if (shownWords) for (let k = 0; k < shownWords.length; k++) shownWords[k].classList.toggle("said", S[i].w[k][1] <= t);
+    if (playing && performance.now() - saved > 5000) { saved = performance.now(); const p = LS.get("kikitori2.pos", {}); p[id] = Math.floor(seen.t); LS.set("kikitori2.pos", p); }
+  }
+  tick();
+  const keys = e => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    if (e.code === "Space") { e.preventDefault(); toggle(); }
+    else if (e.code === "ArrowLeft") jump(Math.max(0, cur - 1));
+    else if (e.code === "ArrowRight") jump(Math.min(S.length - 1, cur + 1));
+    else if (e.code === "ArrowUp") jump(Math.max(0, cur));
+  };
+  document.addEventListener("keydown", keys);
+  stopPlayer = () => { cancelAnimationFrame(raf); document.removeEventListener("keydown", keys); try { player.destroy(); } catch {} };
+  window.__k2 = { get cur() { return cur; }, get playing() { return playing; }, captionTime, S };   // for automated checks
+}
+
+// ---------------------------------------------------------------------------
+// Routing
+// ---------------------------------------------------------------------------
+function route() {
+  const m = location.hash.match(/^#\/play\/([\w-]+)$/);
+  if (m) return showPlayer(m[1]);
+  if (location.hash === "#/settings") return showSettings();
+  return showLibrary();
+}
+document.getElementById("navLib").onclick = () => { location.hash = "#/"; };
+document.getElementById("navSet").onclick = () => { location.hash = "#/settings"; };
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
