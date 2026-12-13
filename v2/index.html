@@ -53,6 +53,7 @@
   .chan { display: inline-flex; align-items: center; gap: .4rem; margin: 0 .35rem .35rem 0; padding: .25rem .6rem .25rem .3rem; border-radius: 2rem; font-size: .85rem; opacity: .5; background: var(--bg); }
   .chan.on { opacity: 1; background: var(--bg); color: var(--text); border-color: var(--ok); }
   .chan img { width: 1.5rem; height: 1.5rem; border-radius: 50%; }
+  .picker .chan { padding-left: .7rem; opacity: .8; } .picker .chan.on { opacity: 1; }
   .feed { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); margin-top: .8rem; }
   .vcard { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; overflow: hidden; display: flex; flex-direction: column; }
   .vcard.seen .thumb img { opacity: .5; }
@@ -1575,6 +1576,23 @@ const Lists = {
       }
     } catch {} finally { this.busy = false; if (this.dirty && this.rev !== rev) this.timer = setTimeout(() => this.push(), 3000); }
   },
+  // Channels linked to a playlist (l.auto: channel name -> the newest addition already dealt with). A library video from a linked
+  // channel that is newer than that mark goes to the end of the playlist, once: taking it out again later does not bring it back.
+  // Linking a channel starts the mark below everything, so the videos already in the library go in too.
+  autoFile(items) {
+    const d = this.all(); let changed = false;
+    for (const l of Object.values(d.lists)) {
+      if (l.gone || !l.auto) continue;
+      for (const [ch, since] of Object.entries(l.auto)) {
+        const from = items.filter(it => (it.channel || "Other") === ch), newest = Math.max(since, ...from.map(whenAdded));
+        const fresh = from.filter(it => whenAdded(it) > since && !l.items.includes(it.id)).sort((a, b) => whenAdded(a) - whenAdded(b));
+        if (fresh.length) l.items.push(...fresh.map(it => it.id));
+        if (fresh.length || newest > since) { l.auto[ch] = newest; l.at = Date.now(); changed = true; }
+      }
+    }
+    if (changed) this.save(d);
+    return changed;
+  },
   // the playlist a video was opened from, so the player can offer the previous and next one
   ctx: null,
   setCtx(id) { this.ctx = id || ""; try { id ? sessionStorage.setItem("kikitori2.inList", id) : sessionStorage.removeItem("kikitori2.inList"); } catch {} },
@@ -1592,8 +1610,10 @@ async function showList(id) {
   catch (e) { if (e.message === "no-token") return showSettings("Connect the library first."); box.replaceChildren(h("p", { class: "note err" }, String(e.message || e))); return; }
   if (location.hash !== "#/list/" + id) return;      // the user moved on while it loaded
   const items = byAdded(index.items), byId = new Map(items.map(it => [it.id, it]));
+  Lists.autoFile(items);
   const first = Lists.get(id);
-  let picking = !!first && !first.items.some(v => byId.has(v)), renaming = false, armed = 0, filter = "";
+  let picking = !!first && !first.items.some(v => byId.has(v)), renaming = false, armed = 0, filter = "", linking = false;
+  const channels = [...new Set(items.map(it => it.channel || "Other"))].sort((a, b) => a.localeCompare(b, "ja"));
   leaveView = () => { Lists.push(); };
   const thumb = it => `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`;
   const about = it => [it.channel, clock(it.duration_ms), Progress.get(it.id) ? "at " + clock(Progress.get(it.id) * 1000) : ""].filter(Boolean).join(" · ");
@@ -1625,7 +1645,13 @@ async function showList(id) {
     const l = Lists.get(id), back = h("button", { onclick: () => { location.hash = "#/"; } }, "‹ Library");
     if (!l) { box.replaceChildren(h("div", { class: "row" }, back), h("p", { class: "note" }, "This playlist no longer exists.")); return; }
     const vids = l.items.map(v => byId.get(v)).filter(Boolean), ids = vids.map(it => it.id), all = Lists.live().map(x => x.id), at = all.indexOf(id);
-    const total = vids.reduce((n, it) => n + (it.duration_ms || 0), 0);
+    const total = vids.reduce((n, it) => n + (it.duration_ms || 0), 0), linked = Object.keys(l.auto || {});
+    const link = (ch, on) => { Lists.change(id, x => { x.auto = x.auto || {}; if (on) x.auto[ch] = -1; else delete x.auto[ch]; }); if (on) Lists.autoFile(items); draw(); };
+    const linker = !linking ? null : h("div", { class: "picker" },
+      h("h3", { class: "grp", style: "margin:0 0 .2rem" }, "Linked channels"),
+      h("p", { class: "note", style: "margin:0 0 .5rem" }, "When a video from a linked channel is added to the library, it goes to the end of this playlist by itself. Linking also puts in that channel's videos that are already in the library."),
+      h("div", { class: "chips" }, [...new Set([...linked, ...channels])].map(ch => { const on = linked.includes(ch), n = items.filter(it => (it.channel || "Other") === ch).length;
+        return h("button", { class: "chan" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", onclick: () => link(ch, !on) }, h("span", {}, (on ? "✓ " : "") + ch + " · " + n)); })));
     const name = h("input", { type: "text", value: l.title, maxlength: "60", "aria-label": "playlist name" });
     const rename = () => { const t = name.value.trim(); if (t) Lists.change(id, x => { x.title = t; }); renaming = false; draw(); };
     name.addEventListener("keydown", e => { if (e.key === "Enter") rename(); });
@@ -1635,6 +1661,7 @@ async function showList(id) {
     const tools = h("div", { class: "row" },
       btn("▶︎ Play from the start", "Play from the start", !vids.length, () => play(ids[0])),
       btn(picking ? "Done adding" : "＋ Add videos", "Add videos", false, () => { picking = !picking; draw(); }, picking ? "on" : ""),
+      btn(linked.length ? "Channels: " + linked.length + " linked" : "Link channels", "Channels whose new videos go into this playlist by themselves", false, () => { linking = !linking; draw(); }, linking ? "on" : ""),
       btn("Rename", "Rename the playlist", false, () => { renaming = true; draw(); name.focus(); name.select(); }),
       all.length > 1 ? btn("‹ Move playlist", "Move this playlist earlier among the playlists", at <= 0, () => { Lists.shift(id, -1); draw(); }) : null,
       all.length > 1 ? btn("Move playlist ›", "Move this playlist later among the playlists", at < 0 || at >= all.length - 1, () => { Lists.shift(id, 1); draw(); }) : null,
@@ -1669,6 +1696,7 @@ async function showList(id) {
       picker = h("div", { class: "picker" }, h("h3", { class: "grp", style: "margin:0 0 .4rem" }, "Add from the library", h("small", {}, " · newest addition first, added to the end of the playlist")), find, out);
     }
     box.replaceChildren(...[head, tools,
+      linked.length && !linking ? h("p", { class: "note", style: "margin:.5rem 0 0" }, "New videos from " + linked.join(", ") + " are added automatically.") : null, linker,
       vids.length ? rows : h("p", { class: "note" }, "This playlist is empty. Add videos from the library below."),
       vids.length > 1 ? h("p", { class: "note" }, "Drag ≡ or use the arrows to change the order. The order is the same on all your devices.") : null, picker].filter(Boolean));
   }
@@ -1740,6 +1768,7 @@ async function showLibrary(folder) {
         Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null));
     const items = byAdded(index.items);
     // A video that is in one of my playlists is filed: it is left out of the videos below the playlists, unless "show them" is on.
+    Lists.autoFile(items);
     const mine = Lists.live(), filed = new Set(mine.flatMap(l => l.items)), nFiled = items.filter(it => filed.has(it.id)).length;
     const loose = () => cfg.libFiled ? items : items.filter(it => !filed.has(it.id));
     const grouped = () => { const g = new Map();     // channel -> its videos; Map keeps the order of first appearance, so the newest addition's channel comes first
