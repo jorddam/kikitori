@@ -100,6 +100,14 @@
   .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
   .card .t { padding: .7rem .8rem .2rem; font-size: .95rem; line-height: 1.45; }
   .card .m { padding: 0 .8rem .8rem; color: var(--dim); font-size: .8rem; }
+  /* A long press on a video opens our own menu, so the system's picture menu and drag are kept off the cards. */
+  .card, .card img, .vcard .thumb, .vcard .thumb img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+  .card.seen img { opacity: .35; }
+  .card.seen .t { color: var(--dim); }
+  .holdmenu { position: fixed; z-index: 50; min-width: 15rem; display: grid; background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; padding: .3rem; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+  .holdmenu button { text-align: left; padding: .75rem .85rem; border: 0; border-radius: .5rem; background: none; color: var(--text); font: inherit; cursor: pointer; }
+  .holdmenu button:hover { background: var(--now); }
+  .flash { position: fixed; z-index: 60; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: .7rem; padding: .6rem 1rem; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   .folder { margin-top: .4rem; box-shadow: .4rem -.4rem 0 -1px var(--panel), .4rem -.4rem 0 0 var(--line); }   /* a second sheet peeking out behind: reads as a stack */
   .cards.folders { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 1rem .9rem; }
   .folder .th, .plist .th { position: relative; }
@@ -276,9 +284,12 @@ async function ghPut(path, obj, sha, message) {     // true when written, false 
 const Progress = {
   all() { const p = LS.get("kikitori2.pos", {}); for (const k in p) if (typeof p[k] === "number") p[k] = { t: p[k], at: 0 }; return p; },
   get(id) { const p = this.all()[id]; return p ? p.t : 0; },
-  set(id, t) { const p = this.all(); p[id] = { t: Math.floor(t), at: Date.now() }; LS.set("kikitori2.pos", p); this.dirty = true; },
+  set(id, t) { const p = this.all(); p[id] = { ...p[id], t: Math.floor(t), at: Date.now() }; LS.set("kikitori2.pos", p); this.dirty = true; },
+  // "Watched" is a mark on a library video and nothing more: the video, its captions and its place all stay. It travels with the position.
+  watched(id) { const p = this.all()[id]; return !!(p && p.w); },
+  setWatched(id, yes) { const p = this.all(); p[id] = { t: 0, ...p[id], w: yes ? 1 : 0, at: Date.now() }; LS.set("kikitori2.pos", p); this.dirty = true; this.push(); },
   merge(remote) { const p = this.all(); let changed = false;
-    for (const [id, r] of Object.entries(remote || {})) if (!p[id] || (r.at || 0) > (p[id].at || 0)) { p[id] = { t: r.t, at: r.at || 0 }; changed = true; }
+    for (const [id, r] of Object.entries(remote || {})) if (!p[id] || (r.at || 0) > (p[id].at || 0)) { p[id] = { t: r.t, at: r.at || 0, ...(r.w ? { w: 1 } : {}) }; changed = true; }
     if (changed) LS.set("kikitori2.pos", p); return p; },
   dirty: false, busy: false,
   async pull() { try { const m = await ghMeta("state/progress.json"); if (m) this.merge(m.json.items); } catch {} },
@@ -401,6 +412,41 @@ function h(tag, attrs, ...kids) {
   }
   for (const kid of kids.flat()) if (kid != null) e.append(kid.nodeType ? kid : document.createTextNode(kid));
   return e;
+}
+// ---- holding a video: our own small menu (put it on the task list, mark it watched) ---------------------------------------
+// The task app (段取り Dandori) is another page of this same site. It takes what is left under "dandori.inbox" in this site's
+// storage and makes tasks of it. Nothing else is shared with it.
+function flash(text) { document.querySelector(".flash")?.remove(); const el = h("div", { class: "flash", role: "status" }, text); document.body.append(el); setTimeout(() => el.remove(), 2600); }
+function taskAdd(v, plus) {                         // plus: 0 for today, 1 for tomorrow
+  const d = new Date(); d.setDate(d.getDate() + plus);
+  const date = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  try {
+    const list = JSON.parse(localStorage.getItem("dandori.inbox") || "[]");
+    list.push({ kind: "video", title: v.title, date, url: location.origin + location.pathname + v.hash, thumb: v.thumb || "", ref: { hash: v.hash, youtube: v.youtube } });
+    localStorage.setItem("dandori.inbox", JSON.stringify(list));
+    flash(plus ? "Added to tomorrow's tasks" : "Added to today's tasks");
+  } catch { flash("Could not add it to the tasks"); }
+}
+function holdMenu(x, y, items) {                    // items: [label, what to do] pairs
+  document.querySelector(".holdmenu")?.remove();
+  const close = () => { menu.remove(); removeEventListener("pointerdown", away, true); removeEventListener("scroll", close, true); };
+  const away = e => { if (!menu.contains(e.target)) close(); };
+  const menu = h("div", { class: "holdmenu", role: "menu" }, items.filter(Boolean).map(([label, run]) => h("button", { role: "menuitem", onclick: () => { close(); run(); } }, label)));
+  document.body.append(menu);
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + "px";
+  setTimeout(() => { addEventListener("pointerdown", away, true); addEventListener("scroll", close, true); }, 0);
+}
+// Hold a card for half a second, or right-click it, to open its menu. A hold never also counts as a tap.
+function holdFor(el, items) {
+  let timer = 0, held = false, x0 = 0, y0 = 0;
+  const stop = () => clearTimeout(timer);
+  el.addEventListener("pointerdown", e => { if (e.button) return; held = false; x0 = e.clientX; y0 = e.clientY; stop(); timer = setTimeout(() => { held = true; holdMenu(x0, y0, items()); }, 500); });
+  el.addEventListener("pointermove", e => { if (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10) stop(); });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(ev, stop);
+  el.addEventListener("contextmenu", e => { e.preventDefault(); stop(); if (!held) { holdMenu(e.clientX, e.clientY, items()); } });
+  el.addEventListener("click", e => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  return el;
 }
 function clock(ms) {
   const s = Math.max(0, Math.floor(ms / 1000)), hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
@@ -1043,7 +1089,8 @@ function videoCard(v, o) {                          // o: { lib, prefs, redraw, 
   const lib = o.lib, inLib = !!(lib && lib.have.has(v.id)), waiting = !!(lib && lib.waiting.has(v.id)), live = v.live && v.live !== "none", seen = YtPrefs.watched(v.id, o.prefs);
   const play = () => { YtRecent.note(v); YtPrefs.setWatched(v.id, true); openInPlayer(v.id, inLib); };
   const tube = h("a", { class: "btn", href: "https://www.youtube.com/watch?v=" + v.id, target: "_blank", rel: "noopener" }, "Open on YouTube");
-  return h("div", { class: "vcard" + (seen ? " seen" : "") },
+  const task = { title: v.title, hash: (inLib ? "#/play/" : "#/watch/") + v.id, youtube: v.id, thumb: v.thumb };
+  return holdFor(h("div", { class: "vcard" + (seen ? " seen" : "") },
     h("button", { class: "thumb", "aria-label": "Play " + v.title, onclick: v.embeddable === false ? () => { window.open("https://www.youtube.com/watch?v=" + v.id, "_blank", "noopener"); } : play },
       h("img", { src: v.thumb, alt: "", loading: "lazy" }), live ? null : h("span", { class: "dur" }, clock(v.durationSec * 1000))),
     h("div", { class: "t" }, v.title),
@@ -1054,7 +1101,9 @@ function videoCard(v, o) {                          // o: { lib, prefs, redraw, 
     h("div", { class: "acts" },
       v.embeddable === false ? tube : h("button", { onclick: play }, inLib ? "▶︎ Play with captions" : "▶︎ Play"),
       !inLib && !waiting && !live && v.embeddable !== false ? addButton(v, lib, o.onAdded, o.onProblem) : null,
-      h("button", { class: "plain", onclick: () => { YtPrefs.setWatched(v.id, !seen); o.redraw(); } }, seen ? "Mark unwatched" : "Mark watched")));
+      h("button", { class: "plain", onclick: () => { YtPrefs.setWatched(v.id, !seen); o.redraw(); } }, seen ? "Mark unwatched" : "Mark watched"))),
+    () => [["Add to today's tasks", () => taskAdd(task, 0)], ["Add to tomorrow's tasks", () => taskAdd(task, 1)],
+      [seen ? "Mark unwatched" : "Mark watched", () => { YtPrefs.setWatched(v.id, !seen); o.redraw(); }]]);
 }
 
 async function showYouTube() {
@@ -1671,8 +1720,14 @@ async function showLibrary(folder) {
       return h("div", { class: "pend" + (bad ? " failed" : "") }, h("span", { class: "st" + (bad ? " bad" : "") }, STATE_TEXT[r.state] || r.state),
         h("span", { class: "nm" }, name), h("span", { class: "u" }, [r.detail, r.updated && !again ? ago(r.updated) : ""].filter(Boolean).join(" · ")),
         bad ? h("span", { class: "acts" }, bRetry, bDrop) : null); });
-    const makeCard = it => h("button", { class: "card", onclick: () => { Lists.setCtx(""); location.hash = "#/play/" + it.id; } },
-      h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
+    // Hold a card to add the video to the task list, or to mark it watched: a watched video is greyed and nothing else changes.
+    const makeCard = it => { let seen = Progress.watched(it.id);
+      const task = { title: it.title, hash: "#/play/" + it.id, youtube: it.youtube, thumb: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg` };
+      const card = holdFor(cardOf(it, seen), () => [["Add to today's tasks", () => taskAdd(task, 0)], ["Add to tomorrow's tasks", () => taskAdd(task, 1)],
+        [seen ? "Mark unwatched" : "Mark watched", () => { seen = !seen; Progress.setWatched(it.id, seen); card.classList.toggle("seen", seen); }]]);
+      return card; };
+    const cardOf = (it, seen) => h("button", { class: "card" + (seen ? " seen" : ""), onclick: () => { Lists.setCtx(""); location.hash = "#/play/" + it.id; } },
+      h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy", draggable: "false" }),
       h("div", { class: "t" }, it.title),
       h("div", { class: "m" }, it.channel, " · ", clock(it.duration_ms),
         it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
