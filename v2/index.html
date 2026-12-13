@@ -92,6 +92,9 @@
   .pend .st { color: var(--accent); white-space: nowrap; }
   .pend .st.bad { color: var(--warn); }
   .pend .u { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pend.failed { flex-wrap: wrap; align-items: center; } .pend.failed .nm { flex: 1; min-width: 12rem; }
+  .pend.failed .u { flex-basis: 100%; order: 5; white-space: normal; font-size: .82rem; }            /* the whole reason, on its own line */
+  .pend .acts { display: flex; gap: .4rem; flex: none; } .pend .acts button { padding: .3rem .7rem; font-size: .85rem; }
   .cards { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); margin-top: .8rem; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; overflow: hidden; cursor: pointer; text-align: left; padding: 0; }
   .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
@@ -1644,9 +1647,29 @@ async function showLibrary(folder) {
     link.addEventListener("keydown", e => { if (e.key === "Enter") add(); });
     const waiting = inbox.filter(n => n.endsWith(".json")).map(n => n.slice(0, -5)).filter(id => !have.has(id));
     const failed = Object.keys(reqs).filter(id => reqs[id].state === "error" && !have.has(id) && !waiting.includes(id));
-    const pend = [...waiting, ...failed].map(id => { const r = reqs[id] || { state: "queued" };
-      return h("div", { class: "pend" }, h("span", { class: "st" + (r.state === "error" ? " bad" : "") }, STATE_TEXT[r.state] || r.state),
-        h("span", {}, r.title || (YtFeed.cached().videos[id] || {}).title || ("youtu.be/" + id)), h("span", { class: "u" }, [r.detail, r.updated ? ago(r.updated) : ""].filter(Boolean).join(" · "))); });
+    // A failed request can be tried again or removed. Removing takes it out of the worker's status file, which the worker reads afresh before each change.
+    const dropRequest = async id => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const m = await ghMeta("status.json");
+        if (!m || !m.json.requests || !(id in m.json.requests)) return true;
+        delete m.json.requests[id];
+        if (await ghPut("status.json", m.json, m.sha, "Remove failed request " + id)) return true;
+      }
+      return false;
+    };
+    const act = (b, text, fn) => async () => { b.disabled = true; b.textContent = text; msg.className = "note"; msg.textContent = "";
+      try { if (await fn() === false) throw new Error("Another device changed the list just now. Try again."); showLibrary(); }
+      catch (e) { msg.textContent = String(e.message || e); msg.className = "note err"; b.disabled = false; } };
+    const pend = [...waiting, ...failed].map(id => {
+      const r0 = reqs[id] || { state: "queued" }, again = r0.state === "error" && waiting.includes(id);       // failed before, asked for again: it is waiting now
+      const r = again ? { ...r0, state: "queued", detail: "" } : r0, bad = r.state === "error";
+      const name = r.title || (YtFeed.cached().videos[id] || {}).title || ("youtu.be/" + id);
+      const bRetry = h("button", { "aria-label": "Try " + name + " again" }, "Retry"), bDrop = h("button", { class: "plain", "aria-label": "Remove " + name + " from the list" }, "Remove");
+      bRetry.addEventListener("click", act(bRetry, "Sending…", () => ghPut("inbox/" + id + ".json", { youtube: id, url: r.url || "https://youtu.be/" + id, requested: new Date().toISOString(), device: DEVICE, title: r.title }, null, "Retry " + id)));
+      bDrop.addEventListener("click", act(bDrop, "Removing…", () => dropRequest(id)));
+      return h("div", { class: "pend" + (bad ? " failed" : "") }, h("span", { class: "st" + (bad ? " bad" : "") }, STATE_TEXT[r.state] || r.state),
+        h("span", { class: "nm" }, name), h("span", { class: "u" }, [r.detail, r.updated && !again ? ago(r.updated) : ""].filter(Boolean).join(" · ")),
+        bad ? h("span", { class: "acts" }, bRetry, bDrop) : null); });
     const makeCard = it => h("button", { class: "card", onclick: () => { Lists.setCtx(""); location.hash = "#/play/" + it.id; } },
       h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
       h("div", { class: "t" }, it.title),
