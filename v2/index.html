@@ -96,6 +96,12 @@
   .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
   .card .t { padding: .7rem .8rem .2rem; font-size: .95rem; line-height: 1.45; }
   .card .m { padding: 0 .8rem .8rem; color: var(--dim); font-size: .8rem; }
+  .folder { margin-top: .4rem; box-shadow: .4rem -.4rem 0 -1px var(--panel), .4rem -.4rem 0 0 var(--line); }   /* a second sheet peeking out behind: reads as a stack */
+  .cards.folders { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 1rem .9rem; }
+  .folder .th { position: relative; }
+  .folder .cnt { position: absolute; right: .4rem; bottom: .4rem; background: rgba(0,0,0,.8); color: #fff; font-size: .75rem; padding: .1rem .4rem; border-radius: .3rem; }
+  .folder .t { font-weight: 600; }
+  .folder .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .grp { font-size: .98rem; font-weight: 600; margin: 1.5rem 0 0; line-height: 1.5; }
   .grp small { color: var(--dim); font-weight: 400; }
   .grp + .cards { margin-top: .5rem; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); }   /* smaller cards on a channel's shelf, so many one-video channels stay compact */
@@ -189,7 +195,7 @@ const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfo
 // leadMs: how much earlier than a line's start a jump lands. iPad and iPhone restart their sound after every
 // jump and lose a fixed sliver of it, so they start early by default; a desktop browser does not need it.
 const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 350 : 0, rate: 1,
-                            furi: "unknown", dictBase: "/gyokan/", lineLen: "medium", libOrder: "channel", listSize: "large" }, LS.get("kikitori2.settings", {}));
+                            furi: "unknown", dictBase: "/gyokan/", lineLen: "medium", libOrder: "folders", listSize: "large" }, LS.get("kikitori2.settings", {}));
 function saveCfg() { LS.set("kikitori2.settings", cfg); }
 const DEVICE = LS.get("kikitori2.device", null) || (() => { const d = (IS_IOS ? "ios-" : "pc-") + Math.random().toString(36).slice(2, 7); LS.set("kikitori2.device", d); return d; })();
 
@@ -1437,7 +1443,8 @@ window.__ytfeed = { YtAuth, YtSubs, YtFeed, YtPrefs, Quota, ChanCache, PlInfo };
 // Views
 // ---------------------------------------------------------------------------
 const STATE_TEXT = { queued: "Waiting for the PC", running: "Working", done: "Done", error: "Failed" };
-async function showLibrary() {
+// The library opens as one folder per channel, the folder with the newest addition first; a folder shows its videos newest addition first.
+async function showLibrary(folder) {
   const box = h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading the library…"));
   show(box);
   try {
@@ -1473,17 +1480,28 @@ async function showLibrary() {
         it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
         it.text_from === "uploader" ? h("span", { class: "badge good" }, "uploader's captions") : null,
         Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null));
-    const items = index.items || [], shelf = h("div", {});
+    const whenAdded = it => Date.parse(it.added_at || it.added || "") || 0;      // newest addition first, whatever order the file is in
+    const items = (index.items || []).map((it, i) => [it, i]).sort((a, b) => whenAdded(b[0]) - whenAdded(a[0]) || a[1] - b[1]).map(x => x[0]);
+    const groups = new Map();                        // channel -> its videos; Map keeps the order of first appearance, so the newest addition's channel comes first
+    for (const it of items) { const k = it.channel || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    if (folder !== undefined) {                      // inside one folder
+      const mine = groups.get(folder) || [];
+      box.replaceChildren(h("div", { class: "row" }, h("button", { onclick: () => { location.hash = "#/"; } }, "‹ Library"),
+          h("h2", { class: "yth", style: "margin:0" }, folder, h("small", { class: "note" }, " · " + mine.length + (mine.length === 1 ? " video" : " videos")))),
+        mine.length ? h("div", { class: "cards" }, mine.map(makeCard)) : h("p", { class: "note" }, "Nothing from this channel is in the library."));
+      return;
+    }
+    const shelf = h("div", {});
+    if (cfg.libOrder !== "added") cfg.libOrder = "folders";
     const ord = h("select", { "aria-label": "library order", onchange: () => { cfg.libOrder = ord.value; saveCfg(); drawShelf(); } },
-      [["channel", "Grouped by channel"], ["added", "Recently added first"]].map(([v, t]) => h("option", { value: v, selected: v === cfg.libOrder ? "" : null }, t)));
+      [["folders", "Folders by channel"], ["added", "All videos, newest addition first"]].map(([v, t]) => h("option", { value: v, selected: v === cfg.libOrder ? "" : null }, t)));
+    const makeFolder = ([name, list]) => h("button", { class: "card folder", onclick: () => { location.hash = "#/folder/" + encodeURIComponent(name); } },
+      h("div", { class: "th" }, h("img", { src: `https://i.ytimg.com/vi/${list[0].youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
+        h("span", { class: "cnt" }, list.length + (list.length === 1 ? " video" : " videos"))),
+      h("div", { class: "t" }, name),
+      h("div", { class: "m" }, (list.length > 1 ? "newest: " : "") + list[0].title));
     function drawShelf() {
-      if (cfg.libOrder === "added") { shelf.replaceChildren(h("div", { class: "cards" }, items.map(makeCard))); return; }
-      const groups = new Map();                      // one shelf per channel, channels in name order, newest additions first within each
-      for (const it of items) { const k = it.channel || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
-      const names = [...groups.keys()].sort((a, b) => a.localeCompare(b, "ja"));
-      shelf.replaceChildren(...names.flatMap(k => [
-        h("h3", { class: "grp" }, k, h("small", {}, " · " + groups.get(k).length + (groups.get(k).length === 1 ? " video" : " videos"))),
-        h("div", { class: "cards" }, groups.get(k).map(makeCard))]));
+      shelf.replaceChildren(cfg.libOrder === "added" ? h("div", { class: "cards" }, items.map(makeCard)) : h("div", { class: "cards folders" }, [...groups].map(makeFolder)));
     }
     drawShelf();
     box.replaceChildren(...[h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), pc, msg,
@@ -1599,6 +1617,8 @@ function route() {
   const pl = location.hash.match(/^#\/playlist\/([\w-]{10,})$/);
   if (pl) return showPlaylist(pl[1]);
   if (location.hash === "#/settings") return showSettings();
+  const fo = location.hash.match(/^#\/folder\/(.+)$/);
+  if (fo) { let name = fo[1]; try { name = decodeURIComponent(name); } catch {} return showLibrary(name); }
   return showLibrary();
 }
 document.getElementById("navLib").onclick = () => { if (location.hash === "#/" || location.hash === "") route(); else location.hash = "#/"; };
