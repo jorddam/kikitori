@@ -47,6 +47,8 @@
   .ytbar { display: grid; gap: .5rem; margin-bottom: .5rem; }
   .banner { background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; padding: .55rem .8rem; margin: .5rem 0; }
   .banner[hidden] { display: none; }
+  .banner.act:not([hidden]) { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+  .banner.act span { flex: 1; min-width: 12rem; }
   .chans { background: var(--panel); border: 1px solid var(--line); border-radius: .75rem; padding: .8rem; margin: .5rem 0 1rem; max-height: 50vh; overflow: auto; }
   .chan { display: inline-flex; align-items: center; gap: .4rem; margin: 0 .35rem .35rem 0; padding: .25rem .6rem .25rem .3rem; border-radius: 2rem; font-size: .85rem; opacity: .5; background: var(--bg); }
   .chan.on { opacity: 1; background: var(--bg); color: var(--text); border-color: var(--ok); }
@@ -1177,6 +1179,11 @@ function showSubs() {
 // One channel's uploads, newest first, thirty at a time; more are fetched when the end of the page comes into view.
 // What has been loaded is kept while the tab stays open, so coming back from a video does not start again.
 // The same page also lists a playlist that someone made, in the playlist's own order and with nothing hidden.
+function drawBanner(banner, problem, ok, bConn, what) {
+  const msg = problem || (ok ? "" : ytProblem({ kind: "auth" }, what));
+  banner.replaceChildren(...(ok ? [msg] : [h("span", {}, msg), bConn]));
+  banner.className = "note banner" + (msg ? " err" : "") + (ok ? "" : " act"); banner.hidden = !msg;
+}
 const ChanCache = new Map(), PlInfo = new Map();     // PlInfo: what is known about playlists seen this session (title, owner, size)
 const showChannel = id => showVideoList({ kind: "channel", id, hash: "#/channel/" + id });
 const showPlaylist = id => showVideoList({ kind: "playlist", id, hash: "#/playlist/" + id });
@@ -1275,13 +1282,13 @@ async function showVideoList(L) {
         const prefs = YtPrefs.get();
         shown += isCh ? kept.filter(v => !ytIsShort(v, prefs)).length : kept.length;
       }
-    } catch (e) { problem = ytProblem(e); }
+    } catch (e) { problem = ytProblem(e, isCh ? "this channel's videos" : "this playlist"); }
     busy = false; draw();
     if (alive && !problem && !st.done && nearEnd()) setTimeout(onScroll, 0);   // a tall screen may still have room
   }
   async function toggleShorts(hide) {
     YtPrefs.setOpt("hideShorts", hide);
-    if (hide && st.vids.length && YtAuth.valid()) { try { await markShorts(Math.min(...st.vids.map(v => Date.parse(v.publishedAt)))); } catch (e) { problem = ytProblem(e); } }
+    if (hide && st.vids.length && YtAuth.valid()) { try { await markShorts(Math.min(...st.vids.map(v => Date.parse(v.publishedAt)))); } catch (e) { problem = ytProblem(e, isCh ? "this channel's videos" : "this playlist"); } }
     draw();
   }
   function draw() {
@@ -1290,24 +1297,24 @@ async function showVideoList(L) {
     const starred = isCh && YtPrefs.starred(id, prefs), saved = !isCh && YtPrefs.savedPlaylist(id, prefs);
     head.replaceChildren(...[ch.thumb ? h("img", { src: ch.thumb, alt: "" }) : null,
       h("h2", {}, title, !isCh && meta && meta.channelTitle ? h("small", {}, " · ", meta.channelId ? h("a", { class: "chlink", href: "#/channel/" + meta.channelId }, meta.channelTitle) : meta.channelTitle) : null)].filter(Boolean));
-    const bConn = h("button", { class: "on", onclick: async () => { problem = ""; try { await YtAuth.signIn(); draw(); loadMore(); } catch (e) { problem = ytProblem(e); draw(); } } }, "Reconnect");
+    const bConn = h("button", { class: "on", onclick: async () => { problem = ""; try { await YtAuth.signIn(); draw(); loadMore(); } catch (e) { problem = ytProblem(e, isCh ? "this channel's videos" : "this playlist"); draw(); } } }, "Reconnect");
     bConn.disabled = !YtAuth.ready();
     const reading = busy && st.order && !st.sorted;             // the whole list is being read for a sorted order
     const sel = h("select", { "aria-label": "order", onchange: () => setOrder(sel.value) }, ORDERS.map(([v, t]) => h("option", { value: v, selected: v === (st.order || "") ? "" : null }, t)));
     sel.disabled = busy || !ok;
-    bar.replaceChildren(...(isCh ? [ok ? null : bConn, sel,
+    bar.replaceChildren(...(isCh ? [sel,
       h("button", { class: starred ? "on" : "", "aria-pressed": starred ? "true" : "false", onclick: () => { YtPrefs.setStar(id, !starred); draw(); } }, starred ? "★ Starred" : "☆ Star"),
       h("button", { class: prefs.hideShorts ? "on" : "", "aria-pressed": prefs.hideShorts ? "true" : "false", onclick: () => toggleShorts(!prefs.hideShorts) }, "Hide Shorts"),
       h("button", { onclick: () => { location.hash = "#/channel/" + id + "/playlists"; } }, "This channel's playlists"),
       h("button", { onclick: () => { location.hash = "#/subs"; } }, "Subscriptions"),
       h("button", { onclick: () => { location.hash = "#/youtube"; } }, "Feed"),
       h("a", { class: "btn", href: "https://www.youtube.com/channel/" + id, target: "_blank", rel: "noopener" }, "Open on YouTube")]
-    : [ok ? null : bConn, sel,
+    : [sel,
       h("button", { class: saved ? "on" : "", "aria-pressed": saved ? "true" : "false", onclick: () => { YtPrefs.setPlaylist(meta || { id }, !saved); draw(); } }, saved ? "✓ Saved" : "Save playlist"),
       h("button", { onclick: () => { location.hash = "#/playlists"; } }, "Saved playlists"),
       h("button", { onclick: () => { location.hash = "#/youtube"; } }, "Feed"),
       h("a", { class: "btn", href: "https://www.youtube.com/playlist?list=" + id, target: "_blank", rel: "noopener" }, "Open on YouTube")]).filter(Boolean));
-    banner.textContent = problem; banner.className = "note banner" + (problem ? " err" : ""); banner.hidden = !problem;
+    drawBanner(banner, problem, ok, bConn, isCh ? "this channel's videos" : "this playlist");
     const list = isCh ? st.vids.filter(v => !ytIsShort(v, prefs)) : st.vids;
     grid.replaceChildren(...list.map(v => videoCard(v, { lib, prefs, redraw: draw, channelLink: !isCh, onAdded: draw, onProblem: m => { problem = m; draw(); } })));
     const hidden = st.vids.length - list.length;
@@ -1368,18 +1375,18 @@ async function showChannelPlaylists(id) {
       const d = await ytCall("playlists", { part: "snippet,contentDetails", channelId: id, maxResults: 50, pageToken: next, fields: PL_FIELDS });
       for (const x of d.items || []) { const pl = plFrom(x); if (!title && pl.channelTitle) title = pl.channelTitle; if (pl.count > 0) { list.push(pl); PlInfo.set(pl.id, pl); } }
       next = d.nextPageToken; if (!next) done = true;
-    } catch (e) { problem = ytProblem(e); }
+    } catch (e) { problem = ytProblem(e, "this channel's playlists"); }
     busy = false; draw();
   }
   function draw() {
     if (!alive) return;
     const ok = YtAuth.valid();
     head.replaceChildren(...[ch.thumb ? h("img", { src: ch.thumb, alt: "" }) : null, h("h2", {}, (title || "Channel"), h("small", {}, " · playlists"))].filter(Boolean));
-    const bConn = h("button", { class: "on", onclick: async () => { problem = ""; try { await YtAuth.signIn(); draw(); load(); } catch (e) { problem = ytProblem(e); draw(); } } }, "Reconnect");
+    const bConn = h("button", { class: "on", onclick: async () => { problem = ""; try { await YtAuth.signIn(); draw(); load(); } catch (e) { problem = ytProblem(e, "this channel's playlists"); draw(); } } }, "Reconnect");
     bConn.disabled = !YtAuth.ready();
-    bar.replaceChildren(...[ok ? null : bConn, h("button", { onclick: () => { location.hash = "#/channel/" + id; } }, "This channel's videos"),
+    bar.replaceChildren(...[h("button", { onclick: () => { location.hash = "#/channel/" + id; } }, "This channel's videos"),
       h("button", { onclick: () => { location.hash = "#/playlists"; } }, "Saved playlists"), h("button", { onclick: () => { location.hash = "#/youtube"; } }, "Feed")].filter(Boolean));
-    banner.textContent = problem; banner.className = "note banner" + (problem ? " err" : ""); banner.hidden = !problem;
+    drawBanner(banner, problem, ok, bConn, "this channel's playlists");
     grid.replaceChildren(...list.map(pl => playlistCard(pl, draw, false)));
     const bMore = h("button", { onclick: load }, busy ? "Loading…" : "Load more"); bMore.disabled = busy || !ok;
     more.replaceChildren(h("span", { class: "note" }, busy && !list.length ? "Loading…" : list.length + (list.length === 1 ? " playlist" : " playlists") + (done ? (list.length ? "." : " on this channel.") : "")), ...(done ? [] : [bMore]));
