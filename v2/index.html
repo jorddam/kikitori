@@ -933,7 +933,7 @@ const YtRecent = {
   note(v) { const m = SS.get("kikitori.yt.recent") || {}; delete m[v.id]; m[v.id] = v; const ids = Object.keys(m);
     for (const old of ids.slice(0, Math.max(0, ids.length - 150))) delete m[old]; SS.set("kikitori.yt.recent", m); },
 };
-function ytProblem(e) {                             // one plain sentence for the banner
+function ytProblem(e, what) {                             // one plain sentence for the banner
   if (!e) return "";
   if (e.kind === "signin") return ({
     popup_failed_to_open: "The sign-in window was blocked. Tap Connect to sign in.",
@@ -941,7 +941,7 @@ function ytProblem(e) {                             // one plain sentence for th
     access_denied: "Google did not grant access. Tap Connect and allow the read-only YouTube permission.",
     not_ready: "Google's sign-in is still loading. Try again in a moment.",
   })[e.type] || "Sign-in did not work (" + e.type + "). Tap Connect to try again.";
-  if (e.kind === "auth") return "The YouTube connection has run out (it lasts about an hour). Tap Reconnect. The saved feed is still shown.";
+  if (e.kind === "auth") return "The YouTube connection has run out (it lasts about an hour). Tap Reconnect" + (what ? " to load " + what + "." : ". The saved feed is still shown.");
   if (e.kind === "net") return "Offline, showing the saved feed.";
   if (e.kind === "api") {
     if (e.reason === "quotaExceeded" || e.reason === "dailyLimitExceeded") return "Today's YouTube quota is used up. It resets at midnight Pacific time.";
@@ -1236,7 +1236,7 @@ async function showVideoList(L) {
   }
   async function loadMore() {
     if (busy || st.done || !alive) return;
-    if (!YtAuth.valid()) { problem = ytProblem({ kind: "auth" }); draw(); return; }
+    if (!YtAuth.valid()) { problem = ytProblem({ kind: "auth" }, isCh ? "this channel's videos" : "this playlist"); draw(); return; }
     busy = true; problem = ""; draw();
     try {
       let shown = 0, pages = 0;
@@ -1362,7 +1362,7 @@ async function showChannelPlaylists(id) {
   leaveView = () => { alive = false; YtPrefs.push(); };
   async function load() {
     if (busy || done || !alive) return;
-    if (!YtAuth.valid()) { problem = ytProblem({ kind: "auth" }); draw(); return; }
+    if (!YtAuth.valid()) { problem = ytProblem({ kind: "auth" }, "this channel's playlists"); draw(); return; }
     busy = true; problem = ""; draw();
     try {
       const d = await ytCall("playlists", { part: "snippet,contentDetails", channelId: id, maxResults: 50, pageToken: next, fields: PL_FIELDS });
