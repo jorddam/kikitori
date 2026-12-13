@@ -104,6 +104,7 @@
   .cards.folders { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 1rem .9rem; }
   .folder .th, .plist .th { position: relative; }
   .plist { border-color: var(--accent); }
+  .note.filed { margin-top: 1rem; } .note.filed button { margin-left: .3rem; padding: .2rem .6rem; font-size: .8rem; }
   .plist .t { font-weight: 600; }
   .plist .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .plist .blank { aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; color: var(--dim); background: #000; font-size: .85rem; }
@@ -1678,13 +1679,17 @@ async function showLibrary(folder) {
         it.text_from === "uploader" ? h("span", { class: "badge good" }, "uploader's captions") : null,
         Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null));
     const items = byAdded(index.items);
-    const groups = new Map();                        // channel -> its videos; Map keeps the order of first appearance, so the newest addition's channel comes first
-    for (const it of items) { const k = it.channel || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    // A video that is in one of my playlists is filed: it is left out of the videos below the playlists, unless "show them" is on.
+    const mine = Lists.live(), filed = new Set(mine.flatMap(l => l.items)), nFiled = items.filter(it => filed.has(it.id)).length;
+    const loose = () => cfg.libFiled ? items : items.filter(it => !filed.has(it.id));
+    const grouped = () => { const g = new Map();     // channel -> its videos; Map keeps the order of first appearance, so the newest addition's channel comes first
+      for (const it of loose()) { const k = it.channel || "Other"; if (!g.has(k)) g.set(k, []); g.get(k).push(it); } return g; };
     if (folder !== undefined) {                      // inside one folder
-      const mine = groups.get(folder) || [];
-      box.replaceChildren(h("div", { class: "row" }, h("button", { onclick: () => { location.hash = "#/"; } }, "‹ Library"),
-          h("h2", { class: "yth", style: "margin:0" }, folder, h("small", { class: "note" }, " · " + mine.length + (mine.length === 1 ? " video" : " videos")))),
-        mine.length ? h("div", { class: "cards" }, mine.map(makeCard)) : h("p", { class: "note" }, "Nothing from this channel is in the library."));
+      const here = grouped().get(folder) || [], hidden = items.filter(it => (it.channel || "Other") === folder).length - here.length;
+      box.replaceChildren(...[h("div", { class: "row" }, h("button", { onclick: () => { location.hash = "#/"; } }, "‹ Library"),
+          h("h2", { class: "yth", style: "margin:0" }, folder, h("small", { class: "note" }, " · " + here.length + (here.length === 1 ? " video" : " videos")))),
+        here.length ? h("div", { class: "cards" }, here.map(makeCard)) : h("p", { class: "note" }, "Nothing from this channel is listed here."),
+        hidden > 0 ? h("p", { class: "note" }, hidden + (hidden === 1 ? " more video from this channel is" : " more videos from this channel are") + " in your playlists.") : null].filter(Boolean));
       return;
     }
     const shelf = h("div", {});
@@ -1697,11 +1702,16 @@ async function showLibrary(folder) {
       h("div", { class: "t" }, name),
       h("div", { class: "m" }, (list.length > 1 ? "newest: " : "") + list[0].title));
     function drawShelf() {
-      shelf.replaceChildren(cfg.libOrder === "added" ? h("div", { class: "cards" }, items.map(makeCard)) : h("div", { class: "cards folders" }, [...groups].map(makeFolder)));
+      const list = loose();
+      const bFiled = h("button", { class: "plain", onclick: () => { cfg.libFiled = !cfg.libFiled; saveCfg(); drawShelf(); } }, cfg.libFiled ? "Hide them" : "Show them here too");
+      shelf.replaceChildren(...[
+        list.length ? (cfg.libOrder === "added" ? h("div", { class: "cards" }, list.map(makeCard)) : h("div", { class: "cards folders" }, [...grouped()].map(makeFolder)))
+          : h("p", { class: "note" }, "Every video in the library is in a playlist."),
+        nFiled ? h("p", { class: "note filed" }, nFiled + (nFiled === 1 ? " video is" : " videos are") + " in your playlists" + (cfg.libFiled ? " and shown here too. " : ", so " + (nFiled === 1 ? "it is" : "they are") + " not listed here. "), bFiled) : null].filter(Boolean));
     }
     drawShelf();
     // my playlists, above the videos
-    const byId = new Map(items.map(it => [it.id, it])), mine = Lists.live();
+    const byId = new Map(items.map(it => [it.id, it]));
     const newName = h("input", { type: "text", placeholder: "Name of the new playlist", "aria-label": "new playlist name", maxlength: "60" });
     const makeList = () => { const t = newName.value.trim(); if (!t) { newName.focus(); return; } location.hash = "#/list/" + Lists.create(t); };
     newName.addEventListener("keydown", e => { if (e.key === "Enter") makeList(); });
