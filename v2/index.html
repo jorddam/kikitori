@@ -85,6 +85,7 @@
 
   /* library */
   .add { display: flex; gap: .5rem; margin-bottom: .4rem; }
+  .add[hidden] { display: none; }
   .add input { flex: 1; min-width: 0; }
   .pending { margin: .6rem 0 1rem; display: grid; gap: .4rem; }
   .pend { display: flex; gap: .7rem; align-items: baseline; background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; padding: .55rem .8rem; font-size: .9rem; }
@@ -98,8 +99,24 @@
   .card .m { padding: 0 .8rem .8rem; color: var(--dim); font-size: .8rem; }
   .folder { margin-top: .4rem; box-shadow: .4rem -.4rem 0 -1px var(--panel), .4rem -.4rem 0 0 var(--line); }   /* a second sheet peeking out behind: reads as a stack */
   .cards.folders { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 1rem .9rem; }
-  .folder .th { position: relative; }
-  .folder .cnt { position: absolute; right: .4rem; bottom: .4rem; background: rgba(0,0,0,.8); color: #fff; font-size: .75rem; padding: .1rem .4rem; border-radius: .3rem; }
+  .folder .th, .plist .th { position: relative; }
+  .plist { border-color: var(--accent); }
+  .plist .t { font-weight: 600; }
+  .plist .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .plist .blank { aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; color: var(--dim); background: #000; font-size: .85rem; }
+  .prow { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: .75rem; background: var(--panel); margin-top: .5rem; overflow: hidden; }
+  .prow.drag { border-color: var(--accent); opacity: .9; }
+  .prow .grab { flex: none; width: 2.6rem; display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 1.25rem; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .prow .num { flex: none; width: 1.5rem; align-self: center; color: var(--dim); font-size: .8rem; }
+  .prow .pgo { flex: 1; min-width: 0; display: flex; align-items: center; gap: .7rem; text-align: left; padding: .45rem .5rem .45rem 0; border: 0; border-radius: 0; background: none; color: var(--text); }
+  .prow .pgo.still { padding-left: .5rem; }
+  .prow .pgo img { flex: none; width: 6.5rem; aspect-ratio: 16/9; object-fit: cover; border-radius: .4rem; background: #000; }
+  .prow .n { min-width: 0; font-size: .92rem; line-height: 1.4; } .prow .n small { display: block; color: var(--dim); font-size: .76rem; margin-top: .15rem; }
+  .prow .pact { flex: none; display: flex; align-items: center; gap: .3rem; padding: 0 .5rem; }
+  .prow .pact button { padding: .35rem .6rem; }
+  .picker { margin-top: 1.4rem; padding-top: 1rem; border-top: 1px solid var(--line); } .picker input { width: 100%; }
+  .plnav { flex-basis: 100%; display: flex; justify-content: center; align-items: center; gap: .7rem; font-size: .85rem; } .plnav button { padding: .3rem .7rem; }
+  .folder .cnt, .plist .cnt { position: absolute; right: .4rem; bottom: .4rem; background: rgba(0,0,0,.8); color: #fff; font-size: .75rem; padding: .1rem .4rem; border-radius: .3rem; }
   .folder .t { font-weight: 600; }
   .folder .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .grp { font-size: .98rem; font-weight: 600; margin: 1.5rem 0 0; line-height: 1.5; }
@@ -507,7 +524,8 @@ function mountPlayer(container, item, hooks = {}) {
     h("button", { "aria-label": "replay line", onclick: () => jump(Math.max(0, cur)) }, "↺"), bPlay,
     h("button", { "aria-label": "next line", onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel, bFuri,
     item.text_from === "uploader" || /^The uploader/.test(item.engine || "")
-      ? h("span", { class: "badge good", title: item.engine || "" }, "CC: the uploader's own captions") : null);
+      ? h("span", { class: "badge good", title: item.engine || "" }, "CC: the uploader's own captions") : null,
+    hooks.extra || null);
   const grid = h("div", { class: "player" }, video, nowline, controls, lines);
   container.replaceChildren(grid);
   lines.addEventListener("pointerdown", () => { follow = false; lastScroll = performance.now(); });
@@ -520,7 +538,8 @@ function mountPlayer(container, item, hooks = {}) {
     events: {
       onReady: () => { ready = true; player.setPlaybackRate(cfg.rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
       onStateChange: e => { const was = playing; playing = e.data === 1; if (playing) everPlayed = true;
-        bPlay.textContent = playing ? "⏸ Pause" : "▶︎ Play"; seen.at = 0; if (was && !playing) report(true); },
+        bPlay.textContent = playing ? "⏸ Pause" : "▶︎ Play"; seen.at = 0; if (was && !playing) report(true);
+        if (e.data === 0 && hooks.onEnded && loop == null) hooks.onEnded(); },
       onError: e => { nowline.replaceChildren(h("span", { class: "none err" }, [101, 150].includes(e.data)
         ? "This video's owner does not allow it to be played inside other sites." : "YouTube could not play this video (error " + e.data + ").")); },
     },
@@ -1443,12 +1462,146 @@ window.__ytfeed = { YtAuth, YtSubs, YtFeed, YtPrefs, Quota, ChanCache, PlInfo };
 // Views
 // ---------------------------------------------------------------------------
 const STATE_TEXT = { queued: "Waiting for the PC", running: "Working", done: "Done", error: "Failed" };
+// ---- my playlists: library videos in an order of your choosing --------------------------------------------
+// Kept on the device and in the private library (state/playlists.json), so every device has them. For one playlist the
+// newest edit wins as a whole; a deleted one leaves a small marker so the deletion reaches the other devices too.
+const Lists = {
+  KEY: "kikitori2.lists", dirty: false, busy: false, rev: 0, timer: 0,
+  all() { const d = LS.get(this.KEY, null) || {}; return { lists: d.lists || {}, order: d.order || [], orderAt: d.orderAt || 0 }; },
+  save(d) { LS.set(this.KEY, d); this.dirty = true; this.rev++; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 3000); },
+  live(d) {                                        // the playlists that exist, in their chosen order (new ones last)
+    d = d || this.all();
+    const pos = id => { const i = d.order.indexOf(id); return i < 0 ? 1e9 : i; };
+    return Object.keys(d.lists).filter(id => !d.lists[id].gone).sort((a, b) => pos(a) - pos(b) || (d.lists[a].made || 0) - (d.lists[b].made || 0)).map(id => ({ id, ...d.lists[id] }));
+  },
+  get(id) { const l = this.all().lists[id]; return l && !l.gone ? { id, ...l } : null; },
+  create(title) { const d = this.all(), now = Date.now(), id = "l" + now.toString(36) + Math.random().toString(36).slice(2, 6); d.lists[id] = { title, items: [], made: now, at: now }; this.save(d); return id; },
+  change(id, fn) { const d = this.all(), l = d.lists[id]; if (!l || l.gone) return; fn(l); l.at = Date.now(); this.save(d); },
+  remove(id) { const d = this.all(); if (!d.lists[id]) return; d.lists[id] = { gone: true, at: Date.now() }; d.order = d.order.filter(x => x !== id); this.save(d); },
+  shift(id, by) {                                  // move a playlist one place earlier or later among the playlists
+    const d = this.all(), ids = this.live(d).map(l => l.id), i = ids.indexOf(id), j = i + by;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]]; d.order = ids; d.orderAt = Date.now(); this.save(d);
+  },
+  merge(remote) {
+    const d = this.all(); let changed = false; remote = remote || {};
+    for (const [id, r] of Object.entries(remote.lists || {})) if (!d.lists[id] || (r.at || 0) > (d.lists[id].at || 0)) { d.lists[id] = r; changed = true; }
+    if ((remote.orderAt || 0) > d.orderAt) { d.order = remote.order || []; d.orderAt = remote.orderAt; changed = true; }
+    if (changed) LS.set(this.KEY, d);
+    return d;
+  },
+  async pull() { try { const m = await ghMeta("state/playlists.json"); if (m) this.merge(m.json); } catch {} },
+  async push() {                                   // read, merge, write; one retry if another device wrote in between
+    if (!this.dirty || this.busy || !token().value) return;
+    this.busy = true; clearTimeout(this.timer); const rev = this.rev;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const m = await ghMeta("state/playlists.json"), d = this.merge(m ? m.json : {});
+        if (await ghPut("state/playlists.json", { v: 1, lists: d.lists, order: d.order, orderAt: d.orderAt }, m ? m.sha : null, "Playlists from " + DEVICE)) { if (this.rev === rev) this.dirty = false; break; }
+      }
+    } catch {} finally { this.busy = false; if (this.dirty && this.rev !== rev) this.timer = setTimeout(() => this.push(), 3000); }
+  },
+  // the playlist a video was opened from, so the player can offer the previous and next one
+  ctx: null,
+  setCtx(id) { this.ctx = id || ""; try { id ? sessionStorage.setItem("kikitori2.inList", id) : sessionStorage.removeItem("kikitori2.inList"); } catch {} },
+  getCtx() { if (this.ctx === null) { try { this.ctx = sessionStorage.getItem("kikitori2.inList") || ""; } catch { this.ctx = ""; } } return this.ctx; },
+};
+const whenAdded = it => Date.parse(it.added_at || it.added || "") || 0;
+const byAdded = list => (list || []).map((it, i) => [it, i]).sort((a, b) => whenAdded(b[0]) - whenAdded(a[0]) || a[1] - b[1]).map(x => x[0]);   // newest addition first, whatever order the file is in
+const fold = t => String(t || "").normalize("NFKC").toLowerCase();
+
+async function showList(id) {
+  const box = h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading the playlist…"));
+  show(box);
+  let index;
+  try { [index] = await Promise.all([ghRaw("index.json"), Progress.pull(), Lists.pull()]); }
+  catch (e) { if (e.message === "no-token") return showSettings("Connect the library first."); box.replaceChildren(h("p", { class: "note err" }, String(e.message || e))); return; }
+  if (location.hash !== "#/list/" + id) return;      // the user moved on while it loaded
+  const items = byAdded(index.items), byId = new Map(items.map(it => [it.id, it]));
+  const first = Lists.get(id);
+  let picking = !!first && !first.items.some(v => byId.has(v)), renaming = false, armed = 0, filter = "";
+  leaveView = () => { Lists.push(); };
+  const thumb = it => `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`;
+  const about = it => [it.channel, clock(it.duration_ms), Progress.get(it.id) ? "at " + clock(Progress.get(it.id) * 1000) : ""].filter(Boolean).join(" · ");
+  const btn = (text, label, off, fn, cls) => { const b = h("button", { "aria-label": label, title: label, class: cls || "", onclick: fn }, text); b.disabled = !!off; return b; };
+  const play = vid => { Lists.setCtx(id); location.hash = "#/play/" + vid; };
+  // Order is by the videos that are in the library; an entry whose video is not there keeps its place at the end, unseen.
+  const reorder = ids => Lists.change(id, l => { l.items = ids.concat(l.items.filter(v => !ids.includes(v))); });
+  function drag(e, row) {                           // hold the handle and slide: the row follows the finger, the others make room
+    if (e.button > 0) return;
+    e.preventDefault();
+    const list = row.parentElement, handle = e.currentTarget;
+    try { handle.setPointerCapture(e.pointerId); } catch {}
+    row.classList.add("drag");
+    const move = ev => {
+      // The held row itself is never taken out of the page (that would drop the finger's hold on it): its neighbours step over it instead.
+      const y = ev.clientY, mid = el => el.getBoundingClientRect().top + el.offsetHeight / 2;
+      for (let n = 0, prev; n < 200 && (prev = row.previousElementSibling) && y < mid(prev); n++) list.insertBefore(prev, row.nextSibling);
+      for (let n = 0, next; n < 200 && (next = row.nextElementSibling) && y > mid(next); n++) list.insertBefore(next, row);
+      const r = view.getBoundingClientRect();
+      if (y < r.top + 70) view.scrollTop -= 14; else if (y > r.bottom - 70) view.scrollTop += 14;
+    };
+    const end = () => {
+      handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", end); handle.removeEventListener("pointercancel", end);
+      reorder([...list.children].map(el => el.dataset.id)); draw();
+    };
+    handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", end); handle.addEventListener("pointercancel", end);
+  }
+  function draw() {
+    const l = Lists.get(id), back = h("button", { onclick: () => { location.hash = "#/"; } }, "‹ Library");
+    if (!l) { box.replaceChildren(h("div", { class: "row" }, back), h("p", { class: "note" }, "This playlist no longer exists.")); return; }
+    const vids = l.items.map(v => byId.get(v)).filter(Boolean), ids = vids.map(it => it.id), all = Lists.live().map(x => x.id), at = all.indexOf(id);
+    const total = vids.reduce((n, it) => n + (it.duration_ms || 0), 0);
+    const name = h("input", { type: "text", value: l.title, maxlength: "60", "aria-label": "playlist name" });
+    const rename = () => { const t = name.value.trim(); if (t) Lists.change(id, x => { x.title = t; }); renaming = false; draw(); };
+    name.addEventListener("keydown", e => { if (e.key === "Enter") rename(); });
+    const head = renaming ? h("div", { class: "add" }, name, h("button", { onclick: rename }, "Save"), h("button", { class: "plain", onclick: () => { renaming = false; draw(); } }, "Cancel"))
+      : h("div", { class: "row" }, back, h("h2", { class: "yth", style: "margin:0" }, l.title,
+          h("small", { class: "note" }, " · " + vids.length + (vids.length === 1 ? " video" : " videos") + (total ? " · " + clock(total) : ""))));
+    const tools = h("div", { class: "row" },
+      btn("▶︎ Play from the start", "Play from the start", !vids.length, () => play(ids[0])),
+      btn(picking ? "Done adding" : "＋ Add videos", "Add videos", false, () => { picking = !picking; draw(); }, picking ? "on" : ""),
+      btn("Rename", "Rename the playlist", false, () => { renaming = true; draw(); name.focus(); name.select(); }),
+      all.length > 1 ? btn("‹ Move playlist", "Move this playlist earlier among the playlists", at <= 0, () => { Lists.shift(id, -1); draw(); }) : null,
+      all.length > 1 ? btn("Move playlist ›", "Move this playlist later among the playlists", at < 0 || at >= all.length - 1, () => { Lists.shift(id, 1); draw(); }) : null,
+      btn(Date.now() < armed ? "Tap again to delete" : "Delete playlist", "Delete the playlist", false, () => {
+        if (Date.now() < armed) { Lists.remove(id); Lists.push(); location.hash = "#/"; return; }
+        armed = Date.now() + 4000; draw(); setTimeout(() => { if (location.hash === "#/list/" + id) draw(); }, 4100); }, Date.now() < armed ? "on" : "plain"));
+    const rows = h("div", { class: "prows" }, vids.map((it, i) => { const row = h("div", { class: "prow", "data-id": it.id },
+        h("span", { class: "grab", "aria-label": "Drag to move", title: "Drag to move", onpointerdown: e => drag(e, row) }, "≡"),
+        h("span", { class: "num" }, String(i + 1)),
+        h("button", { class: "pgo", onclick: () => play(it.id) }, h("img", { src: thumb(it), alt: "", loading: "lazy" }), h("span", { class: "n" }, it.title, h("small", {}, about(it)))),
+        h("div", { class: "pact" },
+          btn("↑", "Move up", i === 0, () => { const a = ids.slice(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; reorder(a); draw(); }),
+          btn("↓", "Move down", i === ids.length - 1, () => { const a = ids.slice(); [a[i + 1], a[i]] = [a[i], a[i + 1]]; reorder(a); draw(); }),
+          btn("✕", "Remove from the playlist", false, () => { Lists.change(id, x => { x.items = x.items.filter(v => v !== it.id); }); draw(); }))); return row; }));
+    let picker = null;
+    if (picking) {
+      const find = h("input", { type: "search", placeholder: "Filter by title or channel", "aria-label": "filter videos", value: filter }), out = h("div", {});
+      const fill = () => {
+        const want = fold(filter).split(/\s+/).filter(Boolean), rest = items.filter(it => !ids.includes(it.id) && want.every(w => fold(it.title + " " + it.channel).includes(w)));
+        out.replaceChildren(...(rest.length ? rest.map(it => h("div", { class: "prow" },
+          h("span", { class: "pgo still" }, h("img", { src: thumb(it), alt: "", loading: "lazy" }), h("span", { class: "n" }, it.title, h("small", {}, about(it)))),
+          h("div", { class: "pact" }, btn("＋ Add", "Add to the playlist", false, () => { Lists.change(id, x => { x.items = x.items.filter(v => v !== it.id).concat(it.id); }); draw(); }))))
+          : [h("p", { class: "note" }, ids.length === items.length ? "Every video in the library is already in this playlist." : "No library video matches that.")]));
+      };
+      find.addEventListener("input", () => { filter = find.value; fill(); });
+      fill();
+      picker = h("div", { class: "picker" }, h("h3", { class: "grp", style: "margin:0 0 .4rem" }, "Add from the library", h("small", {}, " · newest addition first, added to the end of the playlist")), find, out);
+    }
+    box.replaceChildren(...[head, tools,
+      vids.length ? rows : h("p", { class: "note" }, "This playlist is empty. Add videos from the library below."),
+      vids.length > 1 ? h("p", { class: "note" }, "Drag ≡ or use the arrows to change the order. The order is the same on all your devices.") : null, picker].filter(Boolean));
+  }
+  draw();
+}
+
 // The library opens as one folder per channel, the folder with the newest addition first; a folder shows its videos newest addition first.
 async function showLibrary(folder) {
   const box = h("div", { class: "wrap" }, h("p", { class: "note" }, "Loading the library…"));
   show(box);
   try {
-    const [index, inbox, status] = await Promise.all([ghRaw("index.json"), ghDir("inbox"), ghMeta("status.json").catch(() => null), Progress.pull()]);
+    const [index, inbox, status] = await Promise.all([ghRaw("index.json"), ghDir("inbox"), ghMeta("status.json").catch(() => null), Progress.pull(), Lists.pull()]);
     const have = new Set((index.items || []).map(it => it.id)), st = (status && status.json) || {}, reqs = st.requests || {};
     const link = h("input", { type: "url", placeholder: "Paste a YouTube link to add it", "aria-label": "YouTube link" });
     // The worker checks in every 15 minutes, so anything inside 20 counts as running.
@@ -1473,15 +1626,14 @@ async function showLibrary(folder) {
     const pend = [...waiting, ...failed].map(id => { const r = reqs[id] || { state: "queued" };
       return h("div", { class: "pend" }, h("span", { class: "st" + (r.state === "error" ? " bad" : "") }, STATE_TEXT[r.state] || r.state),
         h("span", {}, r.title || (YtFeed.cached().videos[id] || {}).title || ("youtu.be/" + id)), h("span", { class: "u" }, [r.detail, r.updated ? ago(r.updated) : ""].filter(Boolean).join(" · "))); });
-    const makeCard = it => h("button", { class: "card", onclick: () => { location.hash = "#/play/" + it.id; } },
+    const makeCard = it => h("button", { class: "card", onclick: () => { Lists.setCtx(""); location.hash = "#/play/" + it.id; } },
       h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }),
       h("div", { class: "t" }, it.title),
       h("div", { class: "m" }, it.channel, " · ", clock(it.duration_ms),
         it.partial ? h("span", { class: "badge" }, "captions: first " + Math.round(it.captioned_ms / 60000) + " min") : null,
         it.text_from === "uploader" ? h("span", { class: "badge good" }, "uploader's captions") : null,
         Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null));
-    const whenAdded = it => Date.parse(it.added_at || it.added || "") || 0;      // newest addition first, whatever order the file is in
-    const items = (index.items || []).map((it, i) => [it, i]).sort((a, b) => whenAdded(b[0]) - whenAdded(a[0]) || a[1] - b[1]).map(x => x[0]);
+    const items = byAdded(index.items);
     const groups = new Map();                        // channel -> its videos; Map keeps the order of first appearance, so the newest addition's channel comes first
     for (const it of items) { const k = it.channel || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
     if (folder !== undefined) {                      // inside one folder
@@ -1504,11 +1656,29 @@ async function showLibrary(folder) {
       shelf.replaceChildren(cfg.libOrder === "added" ? h("div", { class: "cards" }, items.map(makeCard)) : h("div", { class: "cards folders" }, [...groups].map(makeFolder)));
     }
     drawShelf();
+    // my playlists, above the videos
+    const byId = new Map(items.map(it => [it.id, it])), mine = Lists.live();
+    const newName = h("input", { type: "text", placeholder: "Name of the new playlist", "aria-label": "new playlist name", maxlength: "60" });
+    const makeList = () => { const t = newName.value.trim(); if (!t) { newName.focus(); return; } location.hash = "#/list/" + Lists.create(t); };
+    newName.addEventListener("keydown", e => { if (e.key === "Enter") makeList(); });
+    const newRow = h("div", { class: "add" }, newName, h("button", { onclick: makeList }, "Create")); newRow.hidden = true;
+    const listCard = l => { const vids = l.items.map(v => byId.get(v)).filter(Boolean);
+      return h("button", { class: "card plist", onclick: () => { location.hash = "#/list/" + l.id; } },
+        h("div", { class: "th" }, vids[0] ? h("img", { src: `https://i.ytimg.com/vi/${vids[0].youtube}/mqdefault.jpg`, alt: "", loading: "lazy" }) : h("div", { class: "blank" }, "empty"),
+          h("span", { class: "cnt" }, "▶︎ " + vids.length + (vids.length === 1 ? " video" : " videos"))),
+        h("div", { class: "t" }, l.title),
+        h("div", { class: "m" }, vids[0] ? "starts with: " + vids[0].title : "No videos yet")); };
+    const listsPart = items.length ? [
+      h("div", { class: "row", style: "margin-top:1.1rem" }, h("h3", { class: "grp", style: "margin:0" }, "Playlists"),
+        h("button", { onclick: () => { newRow.hidden = !newRow.hidden; if (!newRow.hidden) newName.focus(); } }, "＋ New playlist")),
+      newRow,
+      mine.length ? h("div", { class: "cards folders" }, mine.map(listCard)) : h("p", { class: "note", style: "margin:.3rem 0 0" }, "None yet. A playlist holds library videos in the order you choose.")] : [];
     box.replaceChildren(...[h("div", { class: "add" }, link, h("button", { onclick: add }, "Add")), pc, msg,
       pend.length ? h("div", { class: "pending" }, pend) : null,
-      items.length ? h("div", { class: "row", style: "margin-top:.9rem" }, ord) : null,
+      ...listsPart,
+      items.length ? h("div", { class: "row", style: "margin-top:1.4rem" }, h("h3", { class: "grp", style: "margin:0" }, "Videos"), ord) : null,
       items.length ? shelf : h("p", { class: "note" }, "The library is empty.")].filter(Boolean));
-    if (waiting.length) { const timer = setTimeout(() => { if (location.hash === "" || location.hash === "#/") showLibrary(); }, 30000); leaveView = () => clearTimeout(timer); }
+    if (waiting.length) { const timer = setTimeout(() => { if ((location.hash === "" || location.hash === "#/") && newRow.hidden) showLibrary(); }, 30000); leaveView = () => clearTimeout(timer); }
   } catch (e) {
     if (e.message === "no-token") return showSettings("Connect the library first.");
     box.replaceChildren(h("p", { class: "note err" }, String(e.message || e)));
@@ -1522,7 +1692,17 @@ async function showPlayer(id) {
   try { [item] = await Promise.all([ghRaw("items/" + id + ".json"), loadYT(), Progress.pull()]); }
   catch (e) { if (e.message === "no-token") return showSettings("Connect the library first."); box.replaceChildren(h("div", { class: "wrap" }, h("p", { class: "note err" }, String(e.message || e)))); return; }
   if (location.hash !== "#/play/" + id) return;      // the user moved on while it loaded
-  leaveView = mountPlayer(box, item, {
+  // opened from one of my playlists: offer the video before and after, and move on when this one ends
+  const lid = Lists.getCtx(), pl = lid ? Lists.get(lid) : null, at = pl ? pl.items.indexOf(id) : -1;
+  let extra = null, onEnded = null;
+  if (at >= 0) {
+    const to = k => { location.hash = "#/play/" + pl.items[k]; };
+    const bPrev = h("button", { onclick: () => to(at - 1) }, "‹ Previous video"), bNext = h("button", { onclick: () => to(at + 1) }, "Next video ›");
+    bPrev.disabled = at === 0; bNext.disabled = at === pl.items.length - 1;
+    extra = h("div", { class: "plnav" }, bPrev, h("a", { class: "chlink", href: "#/list/" + lid }, pl.title + " · " + (at + 1) + " of " + pl.items.length), bNext);
+    if (at < pl.items.length - 1) onEnded = () => to(at + 1);
+  }
+  leaveView = mountPlayer(box, item, { extra, onEnded,
     start: Progress.get(id),
     onPosition: (sec, send) => { Progress.set(id, sec); if (send) Progress.push(); },
     onLeave: () => Progress.push(),
@@ -1617,6 +1797,8 @@ function route() {
   const pl = location.hash.match(/^#\/playlist\/([\w-]{10,})$/);
   if (pl) return showPlaylist(pl[1]);
   if (location.hash === "#/settings") return showSettings();
+  const li = location.hash.match(/^#\/list\/(l[a-z0-9]+)$/);
+  if (li) return showList(li[1]);
   const fo = location.hash.match(/^#\/folder\/(.+)$/);
   if (fo) { let name = fo[1]; try { name = decodeURIComponent(name); } catch {} return showLibrary(name); }
   return showLibrary();
