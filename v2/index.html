@@ -64,7 +64,16 @@
   .preview .video { max-height: 60vh; }
   a.chlink { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--dim); }
   .subs { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); margin-top: .8rem; }
-  .sub { display: flex; align-items: center; gap: .7rem; text-align: left; padding: .5rem .7rem; border-radius: .75rem; }
+  .sub { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: .75rem; background: var(--panel); overflow: hidden; }
+  .sub.starred { border-color: var(--accent); }
+  .sub .subgo { flex: 1; min-width: 0; display: flex; align-items: center; gap: .7rem; text-align: left; padding: .5rem .7rem; border: 0; border-radius: 0; background: none; }
+  .sub .star { flex: none; width: 2.8rem; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; font-size: 1.15rem; color: var(--dim); }
+  .sub.starred .star { color: var(--accent); }
+  .starrow { display: flex; gap: .5rem; overflow-x: auto; padding: .1rem 0 .5rem; margin-top: .6rem; -webkit-overflow-scrolling: touch; }
+  .starrow[hidden] { display: none; }
+  .starchip { flex: none; display: inline-flex; align-items: center; gap: .45rem; padding: .3rem .75rem .3rem .3rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--panel); color: var(--text); text-decoration: none; font-size: .88rem; white-space: nowrap; }
+  .starchip img { width: 1.7rem; height: 1.7rem; border-radius: 50%; background: #000; }
+  .chhead h2 small { font-weight: 400; color: var(--dim); font-size: .9rem; }
   .sub img, .chhead img { width: 2.6rem; height: 2.6rem; border-radius: 50%; flex: none; background: #000; }
   .sub .n { line-height: 1.35; overflow: hidden; }
   .sub .n small { display: block; color: var(--dim); font-size: .78rem; }
@@ -729,12 +738,17 @@ const YtPrefs = {
   dirty: false, busy: false, timer: 0,
   get() { const p = LS.get(YK.prefs, null) || {};
     return { hideShorts: p.hideShorts !== false, onlyUnwatched: !!p.onlyUnwatched, length: p.length || "any", sort: p.sort || "new", optsAt: p.optsAt || 0,
-             channels: p.channels || {}, watched: p.watched || {} }; },
+             channels: p.channels || {}, watched: p.watched || {}, stars: p.stars || {}, playlists: p.playlists || {} }; },
   save(p) { LS.set(YK.prefs, p); this.dirty = true; clearTimeout(this.timer); this.timer = setTimeout(() => this.push(), 4000); },
   enabled(id, p) { const c = (p || this.get()).channels[id]; return !c || c.enabled !== false; },
   watched(id, p) { return ((p || this.get()).watched[id] || 0) > 0; },
   setOpt(k, v) { const p = this.get(); p[k] = v; p.optsAt = Date.now(); this.save(p); },
   setChannel(id, enabled) { const p = this.get(); p.channels[id] = { enabled, at: Date.now() }; this.save(p); },
+  starred(id, p) { return ((p || this.get()).stars[id] || 0) > 0; },
+  setStar(id, yes) { const p = this.get(); p.stars[id] = yes ? Date.now() : -Date.now(); this.save(p); },
+  // A saved playlist keeps what is needed to list it without asking YouTube again. Removing one keeps a small marker, so the removal reaches the other devices.
+  savedPlaylist(id, p) { const x = (p || this.get()).playlists[id]; return !!(x && x.on); },
+  setPlaylist(info, on) { const p = this.get(); p.playlists[info.id] = on ? { on: true, at: Date.now(), title: info.title || "", channelTitle: info.channelTitle || "", channelId: info.channelId || "", thumb: info.thumb || "", count: info.count || 0 } : { on: false, at: Date.now() }; this.save(p); },
   setWatched(id, yes) { const p = this.get(); p.watched[id] = yes ? Date.now() : -Date.now(); this.save(p); },   // a minus sign records "unmarked", so the newest choice wins on every device
   merge(remote) {
     const p = this.get(); let changed = false;
@@ -742,6 +756,8 @@ const YtPrefs = {
       if ((remote.optsAt || 0) > p.optsAt) { p.hideShorts = remote.hideShorts !== false; p.onlyUnwatched = !!remote.onlyUnwatched; p.length = remote.length || "any"; p.sort = remote.sort || "new"; p.optsAt = remote.optsAt; changed = true; }
       for (const [id, c] of Object.entries(remote.channels || {})) if (!p.channels[id] || (c.at || 0) > (p.channels[id].at || 0)) { p.channels[id] = c; changed = true; }
       for (const [id, t] of Object.entries(remote.watched || {})) if (!(id in p.watched) || Math.abs(t) > Math.abs(p.watched[id])) { p.watched[id] = t; changed = true; }
+      for (const [id, t] of Object.entries(remote.stars || {})) if (!(id in p.stars) || Math.abs(t) > Math.abs(p.stars[id])) { p.stars[id] = t; changed = true; }
+      for (const [id, x] of Object.entries(remote.playlists || {})) if (!p.playlists[id] || (x.at || 0) > (p.playlists[id].at || 0)) { p.playlists[id] = x; changed = true; }
     }
     const old = Date.now() - 90 * DAY;
     for (const id in p.watched) if (Math.abs(p.watched[id]) < old) { delete p.watched[id]; changed = true; }
@@ -893,7 +909,8 @@ const YtFeed = {
   visible(prefs) {                                  // what the tab lists; filters and sorting cost no quota
     const lim = { any: [0, Infinity], short: [0, 1200], mid: [1200, 3600], long: [3600, Infinity] }[prefs.length] || [0, Infinity];
     const when = v => Date.parse(v.publishedAt);
-    const order = { old: (a, b) => when(a) - when(b), long: (a, b) => b.durationSec - a.durationSec || when(b) - when(a),
+    const star = v => YtPrefs.starred(v.channelId, prefs) ? 0 : 1;
+    const order = { star: (a, b) => star(a) - star(b) || when(b) - when(a), old: (a, b) => when(a) - when(b), long: (a, b) => b.durationSec - a.durationSec || when(b) - when(a),
                     short: (a, b) => a.durationSec - b.durationSec || when(b) - when(a) }[prefs.sort] || ((a, b) => when(b) - when(a));
     return Object.values(this.cached().videos).filter(v => {
       if (v.durationSec == null || !YtPrefs.enabled(v.channelId, prefs)) return false;
@@ -1005,8 +1022,8 @@ async function showYouTube() {
       return;
     }
   }
-  const banner = h("p", { class: "note banner" }), bar = h("div", { class: "ytbar" }), chans = h("div", {}), grid = h("div", { class: "feed" }), more = h("div", { class: "row", style: "justify-content:center;margin:1rem 0" });
-  box.replaceChildren(bar, banner, chans, grid, more);
+  const banner = h("p", { class: "note banner" }), bar = h("div", { class: "ytbar" }), starRow = h("div", { class: "starrow" }), chans = h("div", {}), grid = h("div", { class: "feed" }), more = h("div", { class: "row", style: "justify-content:center;margin:1rem 0" });
+  box.replaceChildren(bar, banner, starRow, chans, grid, more);
 
   const connect = async () => {
     problem = ""; info = "";
@@ -1040,13 +1057,18 @@ async function showYouTube() {
     const len = h("select", { "aria-label": "length", onchange: () => { YtPrefs.setOpt("length", len.value); shownCount = 120; draw(); } },
       [["any", "Any length"], ["short", "Under 20 min"], ["mid", "20 to 60 min"], ["long", "Over an hour"]].map(([v, t]) => h("option", { value: v, selected: v === prefs.length ? "" : null }, t)));
     const srt = h("select", { "aria-label": "order", onchange: () => { YtPrefs.setOpt("sort", srt.value); shownCount = 120; draw(); } },
-      [["new", "Newest first"], ["old", "Oldest first"], ["long", "Longest first"], ["short", "Shortest first"]].map(([v, t]) => h("option", { value: v, selected: v === prefs.sort ? "" : null }, t)));
+      [["new", "Newest first"], ["star", "Starred channels first"], ["old", "Oldest first"], ["long", "Longest first"], ["short", "Shortest first"]].map(([v, t]) => h("option", { value: v, selected: v === prefs.sort ? "" : null }, t)));
     const nOn = subs ? subs.channels.filter(c => YtPrefs.enabled(c.id, prefs)).length : 0;
     bar.replaceChildren(
       h("div", { class: "row" }, bConn, bRef, h("span", { class: "note" }, (feed.fetchedAt ? "Updated " + ago(new Date(feed.fetchedAt).toISOString()) + " · " : "") + "Quota used today: " + Quota.used().toLocaleString("en-US") + " of 10,000")),
       h("div", { class: "row" }, tog("Hide Shorts", prefs.hideShorts, v => YtPrefs.setOpt("hideShorts", v)), tog("Unwatched only", prefs.onlyUnwatched, v => YtPrefs.setOpt("onlyUnwatched", v)), len, srt,
         subs ? h("button", { onclick: () => { location.hash = "#/subs"; } }, "Subscriptions") : null,
+        h("button", { onclick: () => { location.hash = "#/playlists"; } }, "Playlists"),
         subs ? h("button", { class: openChannels ? "on" : "", onclick: () => { openChannels = !openChannels; draw(); } }, "Channels (" + nOn + " of " + subs.channels.length + ")") : null));
+    const stars = subs ? subs.channels.filter(c => YtPrefs.starred(c.id, prefs)) : [];   // starred channels, one tap from the top of the feed
+    starRow.hidden = !stars.length;
+    starRow.replaceChildren(...stars.map(c => h("a", { class: "starchip", href: "#/channel/" + c.id, title: "All videos from " + c.title },
+      c.thumb ? h("img", { src: c.thumb, alt: "", loading: "lazy" }) : null, h("span", {}, c.title))));
     banner.textContent = problem || info || (!ok && !YtAuth.ready() ? "Loading Google's sign-in…" : !ok && !feed.fetchedAt ? "Tap Connect to sign in to Google and load your subscriptions. Access is read-only." : "");
     banner.className = "note banner" + (problem ? " err" : "");
     banner.hidden = !banner.textContent;
@@ -1100,7 +1122,7 @@ async function showWatch(id) {
         : waiting ? h("span", { class: "badge wait" }, r && r.state === "running" ? "The PC is working on it: " + (r.detail || "") : "Waiting for the PC")
         : live ? h("span", { class: "note" }, "A live or upcoming video can be added once it has finished.")
         : addButton(v, lib, () => { draw(); poll(); }, m => { problem = m; draw(); }),
-      tube(), h("button", { class: "plain", onclick: () => { location.hash = v.fromChannel ? "#/channel/" + v.fromChannel : "#/youtube"; } }, v.fromChannel ? "Back to the channel" : "Back to the feed"));
+      tube(), h("button", { class: "plain", onclick: () => { location.hash = v.from || "#/youtube"; } }, /^#\/channel\//.test(v.from || "") ? "Back to the channel" : /^#\/playlist\//.test(v.from || "") ? "Back to the playlist" : "Back to the feed"));
     note.textContent = problem || (inLib ? "" : waiting ? "This page checks every half minute and offers the captioned version when it is ready."
       : "This is the plain video, without captions or look-up. Add it to the library and the PC will make the captions.");
     note.className = "note" + (problem ? " err" : "");
@@ -1133,27 +1155,37 @@ function showSubs() {
   const ord = h("select", { "aria-label": "channel order", onchange: () => { order = ord.value; LS.set("kikitori.yt.subsOrder", order); draw(); } },
     [["name", "A to Z"], ["new", "Latest upload first"]].map(([v, t]) => h("option", { value: v, selected: v === order ? "" : null }, t)));
   const grid = h("div", { class: "subs" }), count = h("p", { class: "note" });
-  const prefs = YtPrefs.get();
   function draw() {
     let list = subs.channels.filter(c => !words || c.title.normalize("NFKC").toLowerCase().includes(words));
+    const prefs = YtPrefs.get(), star = c => YtPrefs.starred(c.id, prefs);
     if (order === "new") list = list.slice().sort((a, b) => (b.newestAt || 0) - (a.newestAt || 0));
-    count.textContent = list.length + (list.length === 1 ? " channel" : " channels") + (words ? " match" : "") + ". Tap one to see its videos.";
-    grid.replaceChildren(...list.map(c => h("button", { class: "sub", onclick: () => { location.hash = "#/channel/" + c.id; } },
-      c.thumb ? h("img", { src: c.thumb, alt: "", loading: "lazy" }) : null,
-      h("span", { class: "n" }, c.title, h("small", {}, [c.newestAt ? "latest " + ago(new Date(c.newestAt).toISOString()) : "", YtPrefs.enabled(c.id, prefs) ? "" : "not in the feed"].filter(Boolean).join(" · "))))));
+    list = list.filter(star).concat(list.filter(c => !star(c)));          // starred channels first, each part in the chosen order
+    const nStar = list.filter(star).length;
+    count.textContent = list.length + (list.length === 1 ? " channel" : " channels") + (words ? " match" : "") + (nStar ? ", " + nStar + " starred" : "") + ". Tap one to see its videos, or its star to keep it at the top.";
+    grid.replaceChildren(...list.map(c => h("div", { class: "sub" + (star(c) ? " starred" : "") },
+      h("button", { class: "subgo", onclick: () => { location.hash = "#/channel/" + c.id; } },
+        c.thumb ? h("img", { src: c.thumb, alt: "", loading: "lazy" }) : null,
+        h("span", { class: "n" }, c.title, h("small", {}, [c.newestAt ? "latest " + ago(new Date(c.newestAt).toISOString()) : "", YtPrefs.enabled(c.id, prefs) ? "" : "not in the feed"].filter(Boolean).join(" · ")))),
+      h("button", { class: "star", "aria-label": (star(c) ? "Remove the star from " : "Star ") + c.title, "aria-pressed": star(c) ? "true" : "false", onclick: () => { YtPrefs.setStar(c.id, !star(c)); draw(); } }, star(c) ? "★" : "☆"))));
   }
   show(h("div", { class: "wrap" }, h("h2", { class: "yth" }, "Subscriptions"),
-    h("div", { class: "row" }, find, ord, h("button", { class: "plain", onclick: () => { location.hash = "#/youtube"; } }, "Back to the feed")), count, grid));
+    h("div", { class: "row" }, find, ord, h("button", { class: "plain", onclick: () => { location.hash = "#/playlists"; } }, "Saved playlists"), h("button", { class: "plain", onclick: () => { location.hash = "#/youtube"; } }, "Back to the feed")), count, grid));
   draw();
+  leaveView = () => { YtPrefs.push(); };
 }
 
 // One channel's uploads, newest first, thirty at a time; more are fetched when the end of the page comes into view.
 // What has been loaded is kept while the tab stays open, so coming back from a video does not start again.
-const ChanCache = new Map();
-async function showChannel(id) {
-  const subs = YtSubs.cached(), ch = (subs && subs.channels.find(c => c.id === id)) || { id, title: "", thumb: "" };
-  const st = ChanCache.get(id) || { vids: [], have: new Set(), next: undefined, done: false, shorts: { ids: new Set(), next: undefined, oldest: Infinity, none: ch.shortsOk === false }, scroll: 0, title: ch.title };
-  ChanCache.set(id, st);
+// The same page also lists a playlist that someone made, in the playlist's own order and with nothing hidden.
+const ChanCache = new Map(), PlInfo = new Map();     // PlInfo: what is known about playlists seen this session (title, owner, size)
+const showChannel = id => showVideoList({ kind: "channel", id, hash: "#/channel/" + id });
+const showPlaylist = id => showVideoList({ kind: "playlist", id, hash: "#/playlist/" + id });
+async function showVideoList(L) {
+  const id = L.id, isCh = L.kind === "channel", listId = isCh ? "UU" + id.slice(2) : id, key = L.kind + ":" + id;
+  const subs = YtSubs.cached(), ch = isCh ? ((subs && subs.channels.find(c => c.id === id)) || { id, title: "", thumb: "" }) : { id, title: "", thumb: "" };
+  const st = ChanCache.get(key) || { vids: [], have: new Set(), next: undefined, done: false, shorts: { ids: new Set(), next: undefined, oldest: Infinity, none: ch.shortsOk === false }, scroll: 0, title: ch.title };
+  ChanCache.set(key, st);
+  const plMeta = () => PlInfo.get(id) || (YtPrefs.get().playlists[id] && YtPrefs.get().playlists[id].on ? { id, ...YtPrefs.get().playlists[id] } : null);
   const head = h("div", { class: "chhead" }), bar = h("div", { class: "row" }), banner = h("p", { class: "note banner" }), grid = h("div", { class: "feed" }), more = h("div", { class: "more" });
   const box = h("div", { class: "wrap" }, head, bar, banner, grid, more);
   show(box);
@@ -1163,7 +1195,7 @@ async function showChannel(id) {
   const onScroll = () => { if (!busy && !st.done && !problem && YtAuth.valid() && nearEnd()) loadMore(); };
   view.addEventListener("scroll", onScroll, { passive: true });
   leaveView = () => { alive = false; st.scroll = view.scrollTop; view.removeEventListener("scroll", onScroll); YtPrefs.push(); };
-  const FIELDS = "nextPageToken,items(snippet(title,channelTitle,thumbnails/medium/url),contentDetails(videoId,videoPublishedAt))";
+  const FIELDS = "nextPageToken,items(snippet(title,channelTitle,videoOwnerChannelTitle,videoOwnerChannelId,thumbnails/medium/url),contentDetails(videoId,videoPublishedAt))";
 
   async function markShorts(oldest) {                // which of the loaded videos are on the channel's Shorts list
     const sh = st.shorts, unsupported = subs && subs.shortsApi === false;
@@ -1183,15 +1215,15 @@ async function showChannel(id) {
     try {
       let shown = 0, pages = 0;
       while (!st.done && pages < 4 && shown < 12) {  // a channel that is mostly Shorts needs more than one page to fill the screen
-        const d = await ytCall("playlistItems", { part: "snippet,contentDetails", playlistId: "UU" + id.slice(2), maxResults: 30, pageToken: st.next, fields: FIELDS });
+        const d = await ytCall("playlistItems", { part: "snippet,contentDetails", playlistId: listId, maxResults: 30, pageToken: st.next, fields: FIELDS });
         pages++; st.next = d.nextPageToken; if (!st.next) st.done = true;
         const fresh = [];
         for (const it of d.items || []) {
           const cd = it.contentDetails || {}, sn = it.snippet || {};
           if (!cd.videoId || !cd.videoPublishedAt || st.have.has(cd.videoId)) continue;
           st.have.add(cd.videoId);
-          if (!st.title && sn.channelTitle) st.title = sn.channelTitle;
-          fresh.push({ id: cd.videoId, channelId: id, fromChannel: id, channelTitle: sn.channelTitle || ch.title, title: sn.title || "", publishedAt: cd.videoPublishedAt,
+          if (isCh && !st.title && sn.channelTitle) st.title = sn.channelTitle;
+          fresh.push({ id: cd.videoId, channelId: isCh ? id : (sn.videoOwnerChannelId || ""), from: L.hash, channelTitle: isCh ? (sn.channelTitle || ch.title) : (sn.videoOwnerChannelTitle || ""), title: sn.title || "", publishedAt: cd.videoPublishedAt,
             thumb: (sn.thumbnails && sn.thumbnails.medium && sn.thumbnails.medium.url) || `https://i.ytimg.com/vi/${cd.videoId}/mqdefault.jpg`, short: null });
         }
         if (!fresh.length) continue;
@@ -1208,9 +1240,9 @@ async function showChannel(id) {
           return true;
         });
         st.vids.push(...kept);
-        if (YtPrefs.get().hideShorts && kept.length) await markShorts(Math.min(...kept.map(v => Date.parse(v.publishedAt))));
+        if (isCh && YtPrefs.get().hideShorts && kept.length) await markShorts(Math.min(...kept.map(v => Date.parse(v.publishedAt))));
         const prefs = YtPrefs.get();
-        shown += kept.filter(v => !ytIsShort(v, prefs)).length;
+        shown += isCh ? kept.filter(v => !ytIsShort(v, prefs)).length : kept.length;
       }
     } catch (e) { problem = ytProblem(e); }
     busy = false; draw();
@@ -1223,23 +1255,32 @@ async function showChannel(id) {
   }
   function draw() {
     if (!alive) return;
-    const prefs = YtPrefs.get(), ok = YtAuth.valid(), title = ch.title || st.title || "Channel";
-    head.replaceChildren(...[ch.thumb ? h("img", { src: ch.thumb, alt: "" }) : null, h("h2", {}, title)].filter(Boolean));
+    const prefs = YtPrefs.get(), ok = YtAuth.valid(), meta = isCh ? null : plMeta(), title = isCh ? (ch.title || st.title || "Channel") : ((meta && meta.title) || "Playlist");
+    const starred = isCh && YtPrefs.starred(id, prefs), saved = !isCh && YtPrefs.savedPlaylist(id, prefs);
+    head.replaceChildren(...[ch.thumb ? h("img", { src: ch.thumb, alt: "" }) : null,
+      h("h2", {}, title, !isCh && meta && meta.channelTitle ? h("small", {}, " · ", meta.channelId ? h("a", { class: "chlink", href: "#/channel/" + meta.channelId }, meta.channelTitle) : meta.channelTitle) : null)].filter(Boolean));
     const bConn = h("button", { class: "on", onclick: async () => { problem = ""; try { await YtAuth.signIn(); draw(); loadMore(); } catch (e) { problem = ytProblem(e); draw(); } } }, "Reconnect");
     bConn.disabled = !YtAuth.ready();
-    bar.replaceChildren(...[ok ? null : bConn,
+    bar.replaceChildren(...(isCh ? [ok ? null : bConn,
+      h("button", { class: starred ? "on" : "", "aria-pressed": starred ? "true" : "false", onclick: () => { YtPrefs.setStar(id, !starred); draw(); } }, starred ? "★ Starred" : "☆ Star"),
       h("button", { class: prefs.hideShorts ? "on" : "", "aria-pressed": prefs.hideShorts ? "true" : "false", onclick: () => toggleShorts(!prefs.hideShorts) }, "Hide Shorts"),
+      h("button", { onclick: () => { location.hash = "#/channel/" + id + "/playlists"; } }, "This channel's playlists"),
       h("button", { onclick: () => { location.hash = "#/subs"; } }, "Subscriptions"),
       h("button", { onclick: () => { location.hash = "#/youtube"; } }, "Feed"),
-      h("a", { class: "btn", href: "https://www.youtube.com/channel/" + id, target: "_blank", rel: "noopener" }, "Open on YouTube")].filter(Boolean));
+      h("a", { class: "btn", href: "https://www.youtube.com/channel/" + id, target: "_blank", rel: "noopener" }, "Open on YouTube")]
+    : [ok ? null : bConn,
+      h("button", { class: saved ? "on" : "", "aria-pressed": saved ? "true" : "false", onclick: () => { YtPrefs.setPlaylist(meta || { id }, !saved); draw(); } }, saved ? "✓ Saved" : "Save playlist"),
+      h("button", { onclick: () => { location.hash = "#/playlists"; } }, "Saved playlists"),
+      h("button", { onclick: () => { location.hash = "#/youtube"; } }, "Feed"),
+      h("a", { class: "btn", href: "https://www.youtube.com/playlist?list=" + id, target: "_blank", rel: "noopener" }, "Open on YouTube")]).filter(Boolean));
     banner.textContent = problem; banner.className = "note banner" + (problem ? " err" : ""); banner.hidden = !problem;
-    const list = st.vids.filter(v => !ytIsShort(v, prefs));
-    grid.replaceChildren(...list.map(v => videoCard(v, { lib, prefs, redraw: draw, channelLink: false, onAdded: draw, onProblem: m => { problem = m; draw(); } })));
+    const list = isCh ? st.vids.filter(v => !ytIsShort(v, prefs)) : st.vids;
+    grid.replaceChildren(...list.map(v => videoCard(v, { lib, prefs, redraw: draw, channelLink: !isCh, onAdded: draw, onProblem: m => { problem = m; draw(); } })));
     const hidden = st.vids.length - list.length;
     const bMore = h("button", { onclick: loadMore }, busy ? "Loading…" : "Load 30 more");
     bMore.disabled = busy || !ok;
     more.replaceChildren(
-      h("span", { class: "note" }, list.length + (list.length === 1 ? " video" : " videos") + (hidden ? " (" + hidden + " Shorts hidden)" : "") + (st.done ? ". That is everything on this channel." : "")),
+      h("span", { class: "note" }, list.length + (list.length === 1 ? " video" : " videos") + (hidden ? " (" + hidden + " Shorts hidden)" : "") + (st.done ? (isCh ? ". That is everything on this channel." : ". That is the whole playlist.") : "")),
       ...(st.done ? [] : [bMore]));
   }
   draw();
@@ -1248,11 +1289,107 @@ async function showChannel(id) {
   try { await YtAuth.prepare(); } catch (e) { if (alive && e.message !== "no-client") { problem = String(e.message || e); } }
   if (!alive) return;
   draw();
+  if (!isCh && !plMeta() && YtAuth.valid()) {         // opened from a link: ask YouTube what this playlist is called
+    try { const d = await ytCall("playlists", { part: "snippet,contentDetails", id, fields: PL_FIELDS }); if (d.items && d.items[0]) PlInfo.set(id, plFrom(d.items[0])); } catch {}
+    if (!alive) return;
+    draw();
+  }
   if (!st.vids.length) await loadMore();
   if (!alive) return;
   view.scrollTop = st.scroll;
 }
-window.__ytfeed = { YtAuth, YtSubs, YtFeed, YtPrefs, Quota, ChanCache };   // for automated checks
+
+// ---- playlists: a channel's own, and the ones saved here --------------------------------------------------
+// YouTube does not let an app read the playlists you saved on YouTube itself (only ones you made), so saving happens
+// here: from a channel's list of playlists, or by pasting a playlist's link. Saved ones sync between devices.
+const PL_FIELDS = "nextPageToken,items(id,snippet(title,channelId,channelTitle,publishedAt,thumbnails/medium/url),contentDetails/itemCount)";
+function plFrom(x) {
+  const sn = x.snippet || {};
+  return { id: x.id, title: sn.title || "", channelId: sn.channelId || "", channelTitle: sn.channelTitle || "", count: (x.contentDetails && x.contentDetails.itemCount) || 0,
+           thumb: (sn.thumbnails && sn.thumbnails.medium && sn.thumbnails.medium.url) || "" };
+}
+function playlistCard(pl, redraw, showOwner) {
+  const saved = YtPrefs.savedPlaylist(pl.id);
+  const open = () => { PlInfo.set(pl.id, pl); location.hash = "#/playlist/" + pl.id; };
+  return h("div", { class: "vcard plcard" },
+    h("button", { class: "thumb", "aria-label": "Open " + pl.title, onclick: open }, pl.thumb ? h("img", { src: pl.thumb, alt: "", loading: "lazy" }) : null,
+      h("span", { class: "dur" }, pl.count + (pl.count === 1 ? " video" : " videos"))),
+    h("div", { class: "t" }, pl.title),
+    h("div", { class: "m" }, showOwner && pl.channelTitle ? (pl.channelId ? h("a", { class: "chlink", href: "#/channel/" + pl.channelId }, pl.channelTitle) : pl.channelTitle) : "Playlist"),
+    h("div", { class: "acts" }, h("button", { onclick: open }, "Open"),
+      h("button", { class: saved ? "on" : "", "aria-pressed": saved ? "true" : "false", onclick: () => { YtPrefs.setPlaylist(pl, !saved); redraw(); } }, saved ? "✓ Saved" : "Save")));
+}
+async function showChannelPlaylists(id) {
+  const subs = YtSubs.cached(), ch = (subs && subs.channels.find(c => c.id === id)) || { id, title: "", thumb: "" };
+  const head = h("div", { class: "chhead" }), bar = h("div", { class: "row" }), banner = h("p", { class: "note banner" }), grid = h("div", { class: "feed" }), more = h("div", { class: "more" });
+  show(h("div", { class: "wrap" }, head, bar, banner, grid, more));
+  let alive = true, busy = false, problem = "", next, done = false, title = ch.title; const list = [];
+  leaveView = () => { alive = false; YtPrefs.push(); };
+  async function load() {
+    if (busy || done || !alive) return;
+    if (!YtAuth.valid()) { problem = ytProblem({ kind: "auth" }); draw(); return; }
+    busy = true; problem = ""; draw();
+    try {
+      const d = await ytCall("playlists", { part: "snippet,contentDetails", channelId: id, maxResults: 50, pageToken: next, fields: PL_FIELDS });
+      for (const x of d.items || []) { const pl = plFrom(x); if (!title && pl.channelTitle) title = pl.channelTitle; if (pl.count > 0) { list.push(pl); PlInfo.set(pl.id, pl); } }
+      next = d.nextPageToken; if (!next) done = true;
+    } catch (e) { problem = ytProblem(e); }
+    busy = false; draw();
+  }
+  function draw() {
+    if (!alive) return;
+    const ok = YtAuth.valid();
+    head.replaceChildren(...[ch.thumb ? h("img", { src: ch.thumb, alt: "" }) : null, h("h2", {}, (title || "Channel"), h("small", {}, " · playlists"))].filter(Boolean));
+    const bConn = h("button", { class: "on", onclick: async () => { problem = ""; try { await YtAuth.signIn(); draw(); load(); } catch (e) { problem = ytProblem(e); draw(); } } }, "Reconnect");
+    bConn.disabled = !YtAuth.ready();
+    bar.replaceChildren(...[ok ? null : bConn, h("button", { onclick: () => { location.hash = "#/channel/" + id; } }, "This channel's videos"),
+      h("button", { onclick: () => { location.hash = "#/playlists"; } }, "Saved playlists"), h("button", { onclick: () => { location.hash = "#/youtube"; } }, "Feed")].filter(Boolean));
+    banner.textContent = problem; banner.className = "note banner" + (problem ? " err" : ""); banner.hidden = !problem;
+    grid.replaceChildren(...list.map(pl => playlistCard(pl, draw, false)));
+    const bMore = h("button", { onclick: load }, busy ? "Loading…" : "Load more"); bMore.disabled = busy || !ok;
+    more.replaceChildren(h("span", { class: "note" }, busy && !list.length ? "Loading…" : list.length + (list.length === 1 ? " playlist" : " playlists") + (done ? (list.length ? "." : " on this channel.") : "")), ...(done ? [] : [bMore]));
+  }
+  draw();
+  try { await YtAuth.prepare(); } catch (e) { if (alive && e.message !== "no-client") problem = String(e.message || e); }
+  if (!alive) return;
+  await load();
+}
+async function showSavedPlaylists() {
+  const grid = h("div", { class: "feed" }), msg = h("p", { class: "note" }), count = h("p", { class: "note" });
+  const link = h("input", { type: "url", placeholder: "Paste a YouTube playlist link to save it", "aria-label": "Playlist link", autocomplete: "off" });
+  let alive = true;
+  const say = (t, bad) => { msg.textContent = t; msg.className = "note" + (bad ? " err" : ""); };
+  async function add() {
+    const m = link.value.match(/[?&]list=([\w-]{10,})/) || link.value.trim().match(/^([\w-]{12,})$/);
+    if (!m) return say("That does not look like a playlist link. It should contain list= followed by the playlist's ID.", true);
+    if (YtPrefs.savedPlaylist(m[1])) { link.value = ""; return say("That playlist is already saved."); }
+    try { await YtAuth.prepare(); } catch {}
+    if (!YtAuth.valid()) return say("Connect on the YouTube tab first, so the playlist's name can be looked up.", true);
+    say("Looking it up…");
+    try {
+      const d = await ytCall("playlists", { part: "snippet,contentDetails", id: m[1], fields: PL_FIELDS });
+      if (!alive) return;
+      if (!d.items || !d.items[0]) return say("YouTube has no public playlist with that link.", true);
+      const pl = plFrom(d.items[0]); PlInfo.set(pl.id, pl); YtPrefs.setPlaylist(pl, true); link.value = ""; say("Saved: " + pl.title); draw();
+    } catch (e) { if (alive) say(ytProblem(e), true); }
+  }
+  link.addEventListener("keydown", e => { if (e.key === "Enter") add(); });
+  function draw() {
+    const all = YtPrefs.get().playlists;
+    const list = Object.entries(all).filter(([, x]) => x.on).sort((a, b) => b[1].at - a[1].at).map(([id, x]) => ({ id, ...x }));
+    count.textContent = list.length ? list.length + (list.length === 1 ? " saved playlist" : " saved playlists") + ", newest first. They are the same on all your devices."
+      : "Nothing saved yet. Open a channel's page, tap \"This channel's playlists\" and save the ones you want, or paste a playlist link above.";
+    grid.replaceChildren(...list.map(pl => playlistCard(pl, draw, true)));
+  }
+  show(h("div", { class: "wrap" }, h("h2", { class: "yth" }, "Saved playlists"),
+    h("div", { class: "add" }, link, h("button", { onclick: add }, "Save")), msg,
+    h("div", { class: "row" }, h("button", { class: "plain", onclick: () => { location.hash = "#/subs"; } }, "Subscriptions"), h("button", { class: "plain", onclick: () => { location.hash = "#/youtube"; } }, "Back to the feed")),
+    count, grid));
+  leaveView = () => { alive = false; YtPrefs.push(); };     // set after show(), which runs the previous page's own leave step
+  draw();
+  YtPrefs.pull().then(() => { if (alive) draw(); });
+}
+window.__ytfeed = { YtAuth, YtSubs, YtFeed, YtPrefs, Quota, ChanCache, PlInfo };   // for automated checks
 
 // ---------------------------------------------------------------------------
 // Views
@@ -1409,8 +1546,11 @@ function route() {
   if (w) return showWatch(w[1]);
   if (location.hash === "#/youtube") return showYouTube();
   if (location.hash === "#/subs") return showSubs();
-  const c = location.hash.match(/^#\/channel\/(UC[\w-]{22})$/);
-  if (c) return showChannel(c[1]);
+  if (location.hash === "#/playlists") return showSavedPlaylists();
+  const c = location.hash.match(/^#\/channel\/(UC[\w-]{22})(\/playlists)?$/);
+  if (c) return c[2] ? showChannelPlaylists(c[1]) : showChannel(c[1]);
+  const pl = location.hash.match(/^#\/playlist\/([\w-]{10,})$/);
+  if (pl) return showPlaylist(pl[1]);
   if (location.hash === "#/settings") return showSettings();
   return showLibrary();
 }
