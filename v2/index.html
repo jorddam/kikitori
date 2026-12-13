@@ -506,7 +506,7 @@ function mountPlayer(container, item, hooks = {}) {
   const S = splitLines(item.sentences, cfg.lineLen);
   const holder = h("div", {}), video = h("div", { class: "video" }, holder);
   const nowline = h("div", { class: "nowline" }, h("span", { class: "none" }, item.title, h("br"),
-    "Tap the video once to start it. After that, the buttons and the lines control it."));
+    "Tap the video to play or pause it. Tap a line below to jump to it."));
   const lines = h("div", { class: "lines", style: "font-size:" + (LIST_SIZES[cfg.listSize] || LIST_SIZES.large) });
   const rows = S.map((s, i) => h("div", { class: "ln", onclick: () => { jump(i); } }, h("span", { class: "tm" }, clock(s.t0)), h("span", {}, s.text)));
   lines.append(...rows);
@@ -514,7 +514,6 @@ function mountPlayer(container, item, hooks = {}) {
   let player = {}, ready = false, playing = false, everPlayed = false, cur = -1, loop = null, shown = null, pin = null, sheet = null, follow = true, lastScroll = 0;
   const seen = { t: 0, at: 0 };                    // the last time the player reported, and when it did
 
-  const bPlay = h("button", { onclick: () => toggle() }, "▶︎ Play");
   const bLoop = h("button", { onclick: () => { loop = loop == null ? Math.max(0, cur) : null; bLoop.classList.toggle("on", loop != null); } }, "Loop line");
   // Speed in steps of 5% below normal speed, where it matters for listening. The player reports the speed it really took
   // (onPlaybackRateChange); if that is not the one asked for, the menu shows the real one and the highlighting follows it.
@@ -542,9 +541,8 @@ function mountPlayer(container, item, hooks = {}) {
   }
   resize(0);
   const controls = h("div", { class: "controls" },
-    h("button", { "aria-label": "previous line", onclick: () => jump(Math.max(0, cur - 1)) }, "⏮"),
-    h("button", { "aria-label": "replay line", onclick: () => jump(Math.max(0, cur)) }, "↺"), bPlay,
-    h("button", { "aria-label": "next line", onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel, bFuri, bSmaller, bBigger,
+    // no Play or previous/next-line buttons: the video itself is tapped to play and pause, and a line is tapped to jump to it (keys: space, left, right)
+    h("button", { "aria-label": "replay line", title: "Replay this line", onclick: () => jump(Math.max(0, cur)) }, "↺"), bLoop, sel, bFuri, bSmaller, bBigger,
     item.text_from === "uploader" || /^The uploader/.test(item.engine || "")
       ? h("span", { class: "badge good", title: item.engine || "" }, "CC: the uploader's own captions") : null,
     hooks.extra || null);
@@ -561,7 +559,7 @@ function mountPlayer(container, item, hooks = {}) {
       onReady: () => { ready = true; player.setPlaybackRate(cfg.rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
       onPlaybackRateChange: e => tookRate(e.data),
       onStateChange: e => { const was = playing; playing = e.data === 1; if (playing) everPlayed = true;
-        bPlay.textContent = playing ? "⏸ Pause" : "▶︎ Play"; seen.at = 0; if (was && !playing) report(true);
+        seen.at = 0; if (was && !playing) report(true);
         if (e.data === 0 && hooks.onEnded && loop == null) hooks.onEnded(); },
       onError: e => { nowline.replaceChildren(h("span", { class: "none err" }, [101, 150].includes(e.data)
         ? "This video's owner does not allow it to be played inside other sites." : "YouTube could not play this video (error " + e.data + ").")); },
