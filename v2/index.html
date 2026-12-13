@@ -516,8 +516,20 @@ function mountPlayer(container, item, hooks = {}) {
 
   const bPlay = h("button", { onclick: () => toggle() }, "▶︎ Play");
   const bLoop = h("button", { onclick: () => { loop = loop == null ? Math.max(0, cur) : null; bLoop.classList.toggle("on", loop != null); } }, "Loop line");
-  const sel = h("select", { "aria-label": "speed", onchange: () => { cfg.rate = +sel.value; saveCfg(); if (player.setPlaybackRate) player.setPlaybackRate(cfg.rate); } },
-    [0.5, 0.75, 1, 1.25, 1.5].map(r => h("option", { value: r, selected: r === cfg.rate ? "" : null }, r + "×")));
+  // Speed in steps of 5% below normal speed, where it matters for listening. The player reports the speed it really took
+  // (onPlaybackRateChange); if that is not the one asked for, the menu shows the real one and the highlighting follows it.
+  const RATES = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  let realRate = cfg.rate;
+  const rateOption = r => h("option", { value: r }, r + "×");
+  const sel = h("select", { "aria-label": "speed", onchange: () => { cfg.rate = +sel.value; realRate = cfg.rate; saveCfg(); if (player.setPlaybackRate) player.setPlaybackRate(cfg.rate); } },
+    [...new Set([...RATES, cfg.rate])].sort((a, b) => a - b).map(rateOption));
+  sel.value = String(cfg.rate);
+  const tookRate = r => {
+    if (!(r > 0)) return;
+    realRate = r;
+    if (![...sel.options].some(o => +o.value === r)) sel.insertBefore(rateOption(r), [...sel.options].find(o => +o.value > r) || null);
+    sel.value = String(r);
+  };
   const FURI = { unknown: "ふりがな: new words", all: "ふりがな: all", off: "ふりがな: off" };
   const bFuri = h("button", { title: "furigana", onclick: () => { cfg.furi = { unknown: "all", all: "off", off: "unknown" }[cfg.furi]; saveCfg(); bFuri.textContent = FURI[cfg.furi]; } }, FURI[cfg.furi]);
   // size of the current line, changed right here: steps of 15%, from 70% to 250%, kept on this device
@@ -547,6 +559,7 @@ function mountPlayer(container, item, hooks = {}) {
     playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, start: Math.floor(hooks.start || 0) },
     events: {
       onReady: () => { ready = true; player.setPlaybackRate(cfg.rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
+      onPlaybackRateChange: e => tookRate(e.data),
       onStateChange: e => { const was = playing; playing = e.data === 1; if (playing) everPlayed = true;
         bPlay.textContent = playing ? "⏸ Pause" : "▶︎ Play"; seen.at = 0; if (was && !playing) report(true);
         if (e.data === 0 && hooks.onEnded && loop == null) hooks.onEnded(); },
@@ -569,7 +582,7 @@ function mountPlayer(container, item, hooks = {}) {
   function captionTime() {
     const t = player.getCurrentTime ? player.getCurrentTime() : 0, n = performance.now();
     if (t !== seen.t || !seen.at) { seen.t = t; seen.at = n; }
-    const drift = playing ? Math.min(0.5, (n - seen.at) / 1000) * cfg.rate : 0;
+    const drift = playing ? Math.min(0.5, (n - seen.at) / 1000) * realRate : 0;
     return (seen.t + drift) * 1000 - cfg.offsetMs;
   }
   function find(t) {                               // the last sentence that has started
