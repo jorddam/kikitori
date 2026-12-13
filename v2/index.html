@@ -101,9 +101,9 @@
   .card .t { padding: .7rem .8rem .2rem; font-size: .95rem; line-height: 1.45; }
   .card .m { padding: 0 .8rem .8rem; color: var(--dim); font-size: .8rem; }
   /* A long press on a video opens our own menu, so the system's picture menu and drag are kept off the cards. */
-  .card, .card img, .vcard .thumb, .vcard .thumb img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
-  .card.seen img { opacity: .35; }
-  .card.seen .t { color: var(--dim); }
+  .card, .card img, .vcard .thumb, .vcard .thumb img, .prow .pgo, .prow .pgo img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+  .card.seen img, .prow.seen .pgo img { opacity: .35; }
+  .card.seen .t, .prow.seen .n { color: var(--dim); }
   .holdmenu { position: fixed; z-index: 50; min-width: 15rem; display: grid; background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; padding: .3rem; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
   .holdmenu button { text-align: left; padding: .75rem .85rem; border: 0; border-radius: .5rem; background: none; color: var(--text); font: inherit; cursor: pointer; }
   .holdmenu button:hover { background: var(--now); }
@@ -1641,10 +1641,15 @@ async function showList(id) {
       btn(Date.now() < armed ? "Tap again to delete" : "Delete playlist", "Delete the playlist", false, () => {
         if (Date.now() < armed) { Lists.remove(id); Lists.push(); location.hash = "#/"; return; }
         armed = Date.now() + 4000; draw(); setTimeout(() => { if (location.hash === "#/list/" + id) draw(); }, 4100); }, Date.now() < armed ? "on" : "plain"));
-    const rows = h("div", { class: "prows" }, vids.map((it, i) => { const row = h("div", { class: "prow", "data-id": it.id },
+    // Holding a row's video opens the same menu as a library card: add it to the tasks, or mark it watched (greyed, nothing removed).
+    const rows = h("div", { class: "prows" }, vids.map((it, i) => { let seen = Progress.watched(it.id);
+      const task = { title: it.title, hash: "#/play/" + it.id, youtube: it.youtube, thumb: thumb(it) };
+      const held = () => [["Add to today's tasks", () => taskAdd(task, 0)], ["Add to tomorrow's tasks", () => taskAdd(task, 1)],
+        [seen ? "Mark unwatched" : "Mark watched", () => { seen = !seen; Progress.setWatched(it.id, seen); row.classList.toggle("seen", seen); }]];
+      const row = h("div", { class: "prow" + (seen ? " seen" : ""), "data-id": it.id },
         h("span", { class: "grab", "aria-label": "Drag to move", title: "Drag to move", onpointerdown: e => drag(e, row) }, "≡"),
         h("span", { class: "num" }, String(i + 1)),
-        h("button", { class: "pgo", onclick: () => play(it.id) }, h("img", { src: thumb(it), alt: "", loading: "lazy" }), h("span", { class: "n" }, it.title, h("small", {}, about(it)))),
+        holdFor(h("button", { class: "pgo", onclick: () => play(it.id) }, h("img", { src: thumb(it), alt: "", loading: "lazy", draggable: "false" }), h("span", { class: "n" }, it.title, h("small", {}, about(it)))), held),
         h("div", { class: "pact" },
           btn("↑", "Move up", i === 0, () => { const a = ids.slice(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; reorder(a); draw(); }),
           btn("↓", "Move down", i === ids.length - 1, () => { const a = ids.slice(); [a[i + 1], a[i]] = [a[i], a[i + 1]]; reorder(a); draw(); }),
