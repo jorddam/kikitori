@@ -189,7 +189,7 @@ const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfo
 // leadMs: how much earlier than a line's start a jump lands. iPad and iPhone restart their sound after every
 // jump and lose a fixed sliver of it, so they start early by default; a desktop browser does not need it.
 const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 350 : 0, rate: 1,
-                            furi: "unknown", dictBase: "/gyokan/", lineLen: "medium", libOrder: "channel" }, LS.get("kikitori2.settings", {}));
+                            furi: "unknown", dictBase: "/gyokan/", lineLen: "medium", libOrder: "channel", listSize: "large" }, LS.get("kikitori2.settings", {}));
 function saveCfg() { LS.set("kikitori2.settings", cfg); }
 const DEVICE = LS.get("kikitori2.device", null) || (() => { const d = (IS_IOS ? "ios-" : "pc-") + Math.random().toString(36).slice(2, 7); LS.set("kikitori2.device", d); return d; })();
 
@@ -483,7 +483,7 @@ function mountPlayer(container, item, hooks = {}) {
   const holder = h("div", {}), video = h("div", { class: "video" }, holder);
   const nowline = h("div", { class: "nowline" }, h("span", { class: "none" }, item.title, h("br"),
     "Tap the video once to start it. After that, the buttons and the lines control it."));
-  const lines = h("div", { class: "lines" });
+  const lines = h("div", { class: "lines", style: "font-size:" + (LIST_SIZES[cfg.listSize] || LIST_SIZES.large) });
   const rows = S.map((s, i) => h("div", { class: "ln", onclick: () => { jump(i); } }, h("span", { class: "tm" }, clock(s.t0)), h("span", {}, s.text)));
   lines.append(...rows);
 
@@ -1517,6 +1517,7 @@ function stepper(label, get, set, step, unit) {
   return h("div", { class: "row" }, h("button", { "aria-label": label + " less", onclick: () => { set(get() - step); saveCfg(); draw(); } }, "−"), out,
     h("button", { "aria-label": label + " more", onclick: () => { set(get() + step); saveCfg(); draw(); } }, "+"));
 }
+const LIST_SIZES = { normal: "1rem", large: "1.25rem", larger: "1.45rem", largest: "1.7rem" };   // text of the line list under the video
 function showSettings(msg) {
   const tk = token();
   const inp = h("input", { type: "password", placeholder: "github_pat_…", autocomplete: "off", spellcheck: "false" });
@@ -1563,6 +1564,10 @@ function showSettings(msg) {
     (() => { const sl = h("select", { "aria-label": "line length", onchange: () => { cfg.lineLen = sl.value; saveCfg(); } },
       [["short", "Short (up to about 26 characters)"], ["medium", "Medium (up to about 36)"], ["long", "Long (up to about 50)"], ["off", "Whole sentences, as made"]]
         .map(([v, t]) => h("option", { value: v, selected: v === cfg.lineLen ? "" : null }, t))); return sl; })(),
+    h("label", {}, "Text size of the line list under the video."),
+    (() => { const sl = h("select", { "aria-label": "list text size", onchange: () => { cfg.listSize = sl.value; saveCfg(); } },
+      [["normal", "Normal"], ["large", "Large"], ["larger", "Larger"], ["largest", "Largest"]]
+        .map(([v, t]) => h("option", { value: v, selected: v === (cfg.listSize in LIST_SIZES ? cfg.listSize : "large") ? "" : null }, t))); return sl; })(),
     h("h2", {}, "YouTube subscriptions"),
     h("p", { class: "note" }, "The YouTube tab lists new videos from the channels you subscribe to. It signs in to Google with read-only access and needs a client ID, which you make once in Google Cloud (the steps are in the README, Part G). The client ID is not a secret: it is saved to the library so your other devices pick it up."),
     h("label", {}, "Google client ID (ends in .apps.googleusercontent.com)"), cid,
