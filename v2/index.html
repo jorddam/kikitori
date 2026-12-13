@@ -135,12 +135,13 @@
   .player { display: grid; height: 100%; grid-template-rows: auto auto auto minmax(6rem, 1fr); }
   .video { background: #000; width: 100%; max-height: 46vh; aspect-ratio: 16/9; margin: 0 auto; }
   .video > div, .video iframe { width: 100%; height: 100%; display: block; border: 0; }
-  .nowline { padding: 1rem 1rem .5rem; min-height: 5.4rem; font-size: 1.35rem; line-height: 2.1; text-align: center; }
+  .nowline { padding: 1rem 1rem .5rem; min-height: 5.4rem; font-size: calc(1.35rem * var(--now, 1)); line-height: 2.1; text-align: center; }   /* --now: the size chosen with the A buttons */
   .nowline .w { cursor: pointer; border-radius: .2rem; }
   .nowline .w.said { color: var(--said); }
   .nowline .w.pick { background: #3a3320; }
   .nowline rt { font-size: .5em; color: var(--dim); user-select: none; }
   .nowline .none { color: var(--dim); font-size: .95rem; line-height: 1.6; display: inline-block; }
+  .controls .az { padding-left: .6rem; padding-right: .6rem; } .controls .az.small { font-size: .8rem; }
   .controls { display: flex; gap: .4rem; justify-content: center; align-items: center; flex-wrap: wrap; padding: .2rem .6rem .7rem; border-bottom: 1px solid var(--line); }
   .lines { grid-row: 4; grid-column: 1; overflow: auto; min-height: 0; padding: .4rem 0 0; -webkit-overflow-scrolling: touch; }
   .lines::after { content: ""; display: block; height: 40vh; }
@@ -155,7 +156,7 @@
   @media (min-width: 62rem) {
     .player { grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr); grid-template-rows: auto auto minmax(0, 1fr); }
     .video { grid-column: 1; grid-row: 1; max-height: 62vh; }
-    .nowline { grid-column: 1; grid-row: 2; font-size: 1.6rem; }
+    .nowline { grid-column: 1; grid-row: 2; font-size: calc(1.6rem * var(--now, 1)); }
     .controls { grid-column: 1; grid-row: 3; align-self: start; border-bottom: 0; }
     .lines { grid-column: 2; grid-row: 1 / span 3; border-left: 1px solid var(--line); }
     .lines::after { height: 60vh; }
@@ -519,10 +520,19 @@ function mountPlayer(container, item, hooks = {}) {
     [0.5, 0.75, 1, 1.25, 1.5].map(r => h("option", { value: r, selected: r === cfg.rate ? "" : null }, r + "×")));
   const FURI = { unknown: "ふりがな: new words", all: "ふりがな: all", off: "ふりがな: off" };
   const bFuri = h("button", { title: "furigana", onclick: () => { cfg.furi = { unknown: "all", all: "off", off: "unknown" }[cfg.furi]; saveCfg(); bFuri.textContent = FURI[cfg.furi]; } }, FURI[cfg.furi]);
+  // size of the current line, changed right here: steps of 15%, from 70% to 250%, kept on this device
+  const NOW_MIN = 0.7, NOW_MAX = 2.5;
+  const bSmaller = h("button", { class: "az small", "aria-label": "smaller current line", title: "Smaller current line", onclick: () => resize(-0.15) }, "A−");
+  const bBigger = h("button", { class: "az", "aria-label": "larger current line", title: "Larger current line", onclick: () => resize(0.15) }, "A+");
+  function resize(by) {
+    cfg.nowScale = Math.round(Math.max(NOW_MIN, Math.min(NOW_MAX, (+cfg.nowScale || 1) + by)) * 100) / 100; if (by) saveCfg();
+    nowline.style.setProperty("--now", cfg.nowScale); bSmaller.disabled = cfg.nowScale <= NOW_MIN; bBigger.disabled = cfg.nowScale >= NOW_MAX;
+  }
+  resize(0);
   const controls = h("div", { class: "controls" },
     h("button", { "aria-label": "previous line", onclick: () => jump(Math.max(0, cur - 1)) }, "⏮"),
     h("button", { "aria-label": "replay line", onclick: () => jump(Math.max(0, cur)) }, "↺"), bPlay,
-    h("button", { "aria-label": "next line", onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel, bFuri,
+    h("button", { "aria-label": "next line", onclick: () => jump(Math.min(S.length - 1, cur + 1)) }, "⏭"), bLoop, sel, bFuri, bSmaller, bBigger,
     item.text_from === "uploader" || /^The uploader/.test(item.engine || "")
       ? h("span", { class: "badge good", title: item.engine || "" }, "CC: the uploader's own captions") : null,
     hooks.extra || null);
