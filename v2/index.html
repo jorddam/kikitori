@@ -1208,6 +1208,32 @@ async function showVideoList(L) {
     }
     for (const v of st.vids) v.short = unsupported ? null : sh.ids.has(v.id);
   }
+  // The order of the page. YouTube only hands a list out from its start (a channel's uploads newest first, a playlist in its own order),
+  // so any other order means reading the whole list once (50 entries a call) and sorting it here. It is kept for the session.
+  const ORDERS = isCh ? [["", "Newest first"], ["old", "Oldest first"]] : [["", "Playlist order"], ["old", "Oldest first"], ["new", "Newest first"]];
+  const entry = it => {
+    const cd = it.contentDetails || {}, sn = it.snippet || {};
+    if (!cd.videoId || !cd.videoPublishedAt) return null;       // a deleted or private video still holds a place in the list, with no date
+    if (isCh && !st.title && sn.channelTitle) st.title = sn.channelTitle;
+    return { id: cd.videoId, channelId: isCh ? id : (sn.videoOwnerChannelId || ""), from: L.hash, channelTitle: isCh ? (sn.channelTitle || ch.title) : (sn.videoOwnerChannelTitle || ""), title: sn.title || "", publishedAt: cd.videoPublishedAt,
+      thumb: (sn.thumbnails && sn.thumbnails.medium && sn.thumbnails.medium.url) || `https://i.ytimg.com/vi/${cd.videoId}/mqdefault.jpg`, short: null };
+  };
+  async function wholeList() {
+    const ix = st.index || (st.index = { items: [], next: undefined, done: false });
+    while (!ix.done) {
+      const d = await ytCall("playlistItems", { part: "snippet,contentDetails", playlistId: listId, maxResults: 50, pageToken: ix.next, fields: FIELDS });
+      for (const it of d.items || []) { const v = entry(it); if (v) ix.items.push(v); }
+      ix.next = d.nextPageToken; if (!ix.next || ix.items.length >= 20000) ix.done = true;
+      if (!alive) return null;                                   // left the page: what was read is kept, and the rest is read next time
+      draw();
+    }
+    return ix.items;
+  }
+  function setOrder(o) {
+    if (busy || o === (st.order || "")) return;
+    Object.assign(st, { order: o, vids: [], have: new Set(), next: undefined, done: false, sorted: null, pos: 0, scroll: 0 });
+    view.scrollTop = 0; problem = ""; draw(); loadMore();
+  }
   async function loadMore() {
     if (busy || st.done || !alive) return;
     if (!YtAuth.valid()) { problem = ytProblem({ kind: "auth" }); draw(); return; }
@@ -1215,17 +1241,22 @@ async function showVideoList(L) {
     try {
       let shown = 0, pages = 0;
       while (!st.done && pages < 4 && shown < 12) {  // a channel that is mostly Shorts needs more than one page to fill the screen
-        const d = await ytCall("playlistItems", { part: "snippet,contentDetails", playlistId: listId, maxResults: 30, pageToken: st.next, fields: FIELDS });
-        pages++; st.next = d.nextPageToken; if (!st.next) st.done = true;
-        const fresh = [];
-        for (const it of d.items || []) {
-          const cd = it.contentDetails || {}, sn = it.snippet || {};
-          if (!cd.videoId || !cd.videoPublishedAt || st.have.has(cd.videoId)) continue;
-          st.have.add(cd.videoId);
-          if (isCh && !st.title && sn.channelTitle) st.title = sn.channelTitle;
-          fresh.push({ id: cd.videoId, channelId: isCh ? id : (sn.videoOwnerChannelId || ""), from: L.hash, channelTitle: isCh ? (sn.channelTitle || ch.title) : (sn.videoOwnerChannelTitle || ""), title: sn.title || "", publishedAt: cd.videoPublishedAt,
-            thumb: (sn.thumbnails && sn.thumbnails.medium && sn.thumbnails.medium.url) || `https://i.ytimg.com/vi/${cd.videoId}/mqdefault.jpg`, short: null });
+        let batch;
+        if (st.order) {
+          if (!st.sorted) {
+            const all = await wholeList();
+            if (!all) { busy = false; return; }
+            const dir = st.order === "old" ? 1 : -1;
+            st.sorted = all.slice().sort((a, b) => (Date.parse(a.publishedAt) - Date.parse(b.publishedAt)) * dir); st.pos = 0;
+          }
+          batch = st.sorted.slice(st.pos, st.pos + 30); st.pos += batch.length; pages++;
+          if (st.pos >= st.sorted.length) st.done = true;
+        } else {
+          const d = await ytCall("playlistItems", { part: "snippet,contentDetails", playlistId: listId, maxResults: 30, pageToken: st.next, fields: FIELDS });
+          pages++; st.next = d.nextPageToken; if (!st.next) st.done = true;
+          batch = (d.items || []).map(entry).filter(Boolean);
         }
+        const fresh = batch.filter(v => !st.have.has(v.id) && st.have.add(v.id));
         if (!fresh.length) continue;
         const det = await ytCall("videos", { part: "snippet,contentDetails,status", id: fresh.map(v => v.id).join(","),
           fields: "items(id,snippet(liveBroadcastContent,defaultAudioLanguage),contentDetails(duration,caption),status(embeddable,privacyStatus))" });
@@ -1261,14 +1292,17 @@ async function showVideoList(L) {
       h("h2", {}, title, !isCh && meta && meta.channelTitle ? h("small", {}, " · ", meta.channelId ? h("a", { class: "chlink", href: "#/channel/" + meta.channelId }, meta.channelTitle) : meta.channelTitle) : null)].filter(Boolean));
     const bConn = h("button", { class: "on", onclick: async () => { problem = ""; try { await YtAuth.signIn(); draw(); loadMore(); } catch (e) { problem = ytProblem(e); draw(); } } }, "Reconnect");
     bConn.disabled = !YtAuth.ready();
-    bar.replaceChildren(...(isCh ? [ok ? null : bConn,
+    const reading = busy && st.order && !st.sorted;             // the whole list is being read for a sorted order
+    const sel = h("select", { "aria-label": "order", onchange: () => setOrder(sel.value) }, ORDERS.map(([v, t]) => h("option", { value: v, selected: v === (st.order || "") ? "" : null }, t)));
+    sel.disabled = busy || !ok;
+    bar.replaceChildren(...(isCh ? [ok ? null : bConn, sel,
       h("button", { class: starred ? "on" : "", "aria-pressed": starred ? "true" : "false", onclick: () => { YtPrefs.setStar(id, !starred); draw(); } }, starred ? "★ Starred" : "☆ Star"),
       h("button", { class: prefs.hideShorts ? "on" : "", "aria-pressed": prefs.hideShorts ? "true" : "false", onclick: () => toggleShorts(!prefs.hideShorts) }, "Hide Shorts"),
       h("button", { onclick: () => { location.hash = "#/channel/" + id + "/playlists"; } }, "This channel's playlists"),
       h("button", { onclick: () => { location.hash = "#/subs"; } }, "Subscriptions"),
       h("button", { onclick: () => { location.hash = "#/youtube"; } }, "Feed"),
       h("a", { class: "btn", href: "https://www.youtube.com/channel/" + id, target: "_blank", rel: "noopener" }, "Open on YouTube")]
-    : [ok ? null : bConn,
+    : [ok ? null : bConn, sel,
       h("button", { class: saved ? "on" : "", "aria-pressed": saved ? "true" : "false", onclick: () => { YtPrefs.setPlaylist(meta || { id }, !saved); draw(); } }, saved ? "✓ Saved" : "Save playlist"),
       h("button", { onclick: () => { location.hash = "#/playlists"; } }, "Saved playlists"),
       h("button", { onclick: () => { location.hash = "#/youtube"; } }, "Feed"),
@@ -1280,7 +1314,8 @@ async function showVideoList(L) {
     const bMore = h("button", { onclick: loadMore }, busy ? "Loading…" : "Load 30 more");
     bMore.disabled = busy || !ok;
     more.replaceChildren(
-      h("span", { class: "note" }, list.length + (list.length === 1 ? " video" : " videos") + (hidden ? " (" + hidden + " Shorts hidden)" : "") + (st.done ? (isCh ? ". That is everything on this channel." : ". That is the whole playlist.") : "")),
+      h("span", { class: "note" }, reading ? "Reading the whole " + (isCh ? "channel" : "playlist") + " to put it in order… " + (st.index ? st.index.items.length.toLocaleString("en-US") : 0) + " videos so far"
+        : list.length + (list.length === 1 ? " video" : " videos") + (hidden ? " (" + hidden + " Shorts hidden)" : "") + (st.done ? (isCh ? ". That is everything on this channel." : ". That is the whole playlist.") : "")),
       ...(st.done ? [] : [bMore]));
   }
   draw();
