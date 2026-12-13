@@ -102,12 +102,20 @@
   .card .t { padding: .7rem .8rem .2rem; font-size: .95rem; line-height: 1.45; }
   .card .m { padding: 0 .8rem .8rem; color: var(--dim); font-size: .8rem; }
   /* A long press on a video opens our own menu, so the system's picture menu and drag are kept off the cards. */
-  .card, .card img, .vcard .thumb, .vcard .thumb img, .prow .pgo, .prow .pgo img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+  .card, .card img, .vcard .thumb, .vcard .thumb img, .prow .pgo, .prow .pgo img, .ln { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
   .card.seen img, .prow.seen .pgo img { opacity: .35; }
   .card.seen .t, .prow.seen .n { color: var(--dim); }
   .holdmenu { position: fixed; z-index: 50; min-width: 15rem; display: grid; background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; padding: .3rem; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
   .holdmenu button { text-align: left; padding: .75rem .85rem; border: 0; border-radius: .5rem; background: none; color: var(--text); font: inherit; cursor: pointer; }
   .holdmenu button:hover { background: var(--now); }
+  .explain { position: fixed; z-index: 55; left: 50%; bottom: 0; transform: translateX(-50%); width: min(46rem, 100vw); max-height: 72vh; overflow: auto; -webkit-overflow-scrolling: touch;
+    background: var(--panel); border: 1px solid var(--line); border-bottom: 0; border-radius: 1rem 1rem 0 0; padding: .8rem 1.1rem 1.6rem; box-shadow: 0 -12px 40px rgba(0,0,0,.6); }
+  .explain .extop { display: flex; justify-content: space-between; align-items: center; gap: .6rem; position: sticky; top: -.8rem; background: var(--panel); padding: .5rem 0; margin-top: -.5rem; }
+  .explain .extop button { padding: .3rem .8rem; }
+  .explain .exline { font-size: 1.25rem; line-height: 1.7; margin: .4rem 0 .6rem; color: var(--said); }
+  .explain h4 { margin: 1rem 0 .25rem; font-size: .8rem; font-weight: 600; color: var(--dim); letter-spacing: .03em; text-transform: uppercase; }
+  .explain p { margin: 0; line-height: 1.6; } .explain p.jp { font-size: 1.1rem; line-height: 1.8; }
+  .explain ul { margin: 0; padding-left: 1.1rem; } .explain li { margin: .3rem 0; line-height: 1.55; } .explain li em { font-style: normal; color: var(--accent); font-size: .8rem; margin-left: .4rem; }
   .flash { position: fixed; z-index: 60; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: .7rem; padding: .6rem 1rem; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   .folder { margin-top: .4rem; box-shadow: .4rem -.4rem 0 -1px var(--panel), .4rem -.4rem 0 0 var(--line); }   /* a second sheet peeking out behind: reads as a stack */
   .cards.folders { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 1rem .9rem; }
@@ -148,14 +156,19 @@
   .player { display: grid; height: 100%; grid-template-rows: auto auto auto minmax(6rem, 1fr); }
   .video { background: #000; width: 100%; max-height: 46vh; aspect-ratio: 16/9; margin: 0 auto; }
   .video > div, .video iframe { width: 100%; height: 100%; display: block; border: 0; }
-  .nowline { padding: 1rem 1rem .5rem; min-height: 5.4rem; font-size: calc(1.35rem * var(--now, 1)); line-height: 2.1; text-align: center; }   /* --now: the size chosen with the A buttons */
+  .nowline { padding: 1rem 1rem .5rem; min-height: 5.4rem; font-size: calc(1.35rem * var(--nowsize, 1)); line-height: 2.1; text-align: center; }   /* --nowsize: the size chosen with the A buttons */
   .nowline .w { cursor: pointer; border-radius: .2rem; }
   .nowline .w.said { color: var(--said); }
   .nowline .w.pick { background: #3a3320; }
   .nowline rt { font-size: .5em; color: var(--dim); user-select: none; }
   .nowline .none { color: var(--dim); font-size: .95rem; line-height: 1.6; display: inline-block; }
   .controls .az { padding-left: .6rem; padding-right: .6rem; } .controls .az.small { font-size: .8rem; }
-  .controls { display: flex; gap: .4rem; justify-content: center; align-items: center; flex-wrap: wrap; padding: .2rem .6rem .7rem; border-bottom: 1px solid var(--line); }
+  .controls { display: flex; align-items: stretch; padding: .2rem .6rem .7rem; border-bottom: 1px solid var(--line); }
+  .cmain { flex: 1; min-width: 0; display: flex; gap: .4rem; justify-content: center; align-items: center; flex-wrap: wrap; }
+  .cdiv { flex: none; width: 1px; background: var(--line); margin: .15rem .7rem; }
+  .bigplay { flex: none; width: 5rem; min-height: 3.4rem; display: flex; align-items: center; justify-content: center; border-radius: .9rem; padding: 0; }
+  .bigplay .ic { display: block; width: 0; height: 0; border-style: solid; border-width: .85rem 0 .85rem 1.4rem; border-color: transparent transparent transparent currentColor; margin-left: .3rem; }
+  .bigplay.playing .ic { width: 1.3rem; height: 1.6rem; box-sizing: border-box; border-width: 0 .42rem; border-color: transparent currentColor; margin-left: 0; }
   .lines { grid-row: 4; grid-column: 1; overflow: auto; min-height: 0; padding: .4rem 0 0; -webkit-overflow-scrolling: touch; }
   .lines::after { content: ""; display: block; height: 40vh; }
   .ln { display: flex; gap: .8rem; padding: .45rem 1rem; cursor: pointer; line-height: 1.6; border-left: 3px solid transparent; }
@@ -169,7 +182,7 @@
   @media (min-width: 62rem) {
     .player { grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr); grid-template-rows: auto auto minmax(0, 1fr); }
     .video { grid-column: 1; grid-row: 1; max-height: 62vh; }
-    .nowline { grid-column: 1; grid-row: 2; font-size: calc(1.6rem * var(--now, 1)); }
+    .nowline { grid-column: 1; grid-row: 2; font-size: calc(1.6rem * var(--nowsize, 1)); }
     .controls { grid-column: 1; grid-row: 3; align-self: start; border-bottom: 0; }
     .lines { grid-column: 2; grid-row: 1 / span 3; border-left: 1px solid var(--line); }
     .lines::after { height: 60vh; }
@@ -553,14 +566,107 @@ function joinWords(w) {                              // Japanese needs no spaces
   return t;
 }
 
+// ---- explain a line with Claude ----------------------------------------------------------------------------------
+// Only when asked for (hold a line, "Explain with Claude"). It uses the Claude API key saved in the ereader on this device: the
+// ereader keeps it in this site's storage as "gyokan.key", and this page is on the same site. The key is sent to Anthropic's API
+// and nowhere else, and is never shown. The model is the one the ereader uses for its own sentence explanations.
+const Explain = {
+  MODEL: "claude-sonnet-5-5", cache: new Map(), box: null,
+  key() { try { const v = JSON.parse(localStorage.getItem("gyokan.key") || '""'); return typeof v === "string" ? v.trim() : ""; } catch { return ""; } },
+  SCHEMA: { type: "object", properties: { english: { type: "string" }, paraphrase: { type: "string" }, structure: { type: "string" },
+      grammar: { type: "array", items: { type: "object", properties: { form: { type: "string" }, level: { type: "string" }, note: { type: "string" } }, required: ["form", "note"] } },
+      spoken: { type: "string" }, tricky: { type: "string" } }, required: ["english", "paraphrase", "structure", "grammar"] },
+  async post(body) {
+    const call = ver => fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": this.key(),
+      "anthropic-version": ver, "anthropic-dangerous-direct-browser-access": "true" }, body: JSON.stringify(body) });
+    let r = await call("2026-10-21"), j = await r.json().catch(() => null);
+    if (!r.ok && j && j.error && /version/i.test(j.error.message || "")) { r = await call("2023-06-01"); j = await r.json().catch(() => null); }
+    if (!r.ok) throw new Error((j && j.error && j.error.message) || ("Anthropic answered " + r.status));
+    return j || {};
+  },
+  prompt(item, S, i) {
+    const before = S.slice(Math.max(0, i - 4), i).map(s => s.text).join("\n"), after = S.slice(i + 1, i + 3).map(s => s.text).join("\n");
+    return `A learner of Japanese (around JLPT N2) is studying a YouTube video by listening to it line by line: 『${item.title}』${item.channel ? " (" + item.channel + ")" : ""}. They asked for one line to be explained. The lines are a transcript of natural speech, so there can be fillers, contractions, sentences that run across lines, and the occasional transcription slip.
+
+Lines before (for understanding only):
+${before || "(start of the video)"}
+
+LINE:
+${S[i].text}
+
+Lines after (for understanding only):
+${after || "(end of the video)"}
+
+Fields:
+- english: a natural English translation of the LINE
+- paraphrase: the LINE restated in simpler, plain Japanese, keeping all of its meaning
+- structure: 1-3 short English sentences on how the LINE is built (main clause, what each modifier attaches to, any dropped subject and who it is, how it connects to the line before or after if it is part of a longer sentence)
+- grammar: grammar worth pointing out at N3 level and above, most important first, at most 5; each with form, level (N5-N1) and a short English note on what it is doing here
+- spoken: the spoken-language features in the LINE (contractions, fillers, sentence-final particles, casual or dialect forms), each with its plain written form, in 1-3 short English sentences with the Japanese quoted; empty if there are none
+- tricky: one short English note on anything easy to mishear or misread, including a likely transcription slip (empty if nothing)`;
+  },
+  async ask(item, S, i) {
+    const prompt = this.prompt(item, S, i), base = { model: this.MODEL, max_tokens: 1800 };
+    let j = null, first = null;
+    try { j = await this.post({ ...base, messages: [{ role: "user", content: prompt }], tools: [{ name: "answer", description: "Return the answer in this structure.", input_schema: this.SCHEMA }], tool_choice: { type: "tool", name: "answer" } }); }
+    catch (e) { first = e; }
+    let d = j && ((j.content || []).find(x => x.type === "tool_use") || {}).input;
+    if (!d || typeof d !== "object" || !(d.english || d.paraphrase || d.structure)) {            // refused or shapeless: ask again for plain JSON and read it leniently
+      let t;
+      try { t = await this.post({ ...base, messages: [{ role: "user", content: prompt + "\n\nReply with one JSON object only (no code fences, no text before or after), matching this JSON schema:\n" + JSON.stringify(this.SCHEMA) }] }); }
+      catch (e) { throw first || e; }
+      const text = (t.content || []).filter(x => x.type === "text").map(x => x.text).join("").trim(), a = text.indexOf("{"), z = text.lastIndexOf("}");
+      try { d = JSON.parse(text.slice(a, z + 1)); } catch { d = text ? { structure: text } : null; }
+    }
+    if (!d) throw new Error("The reply was empty. Try again.");
+    return d;
+  },
+  close() { if (this.box) { this.box.remove(); this.box = null; } },
+  open(item, S, i) {
+    this.close();
+    const id = item.id + "|" + S[i].text, out = h("div", { class: "exout" });
+    const again = h("button", { onclick: () => { this.cache.delete(id); run(); } }, "Ask again"); again.hidden = true;
+    const box = this.box = h("div", { class: "explain", role: "dialog", "aria-label": "Explanation of the line" },
+      h("div", { class: "extop" }, h("b", {}, "Explain with Claude"), h("span", { class: "row" }, again, h("button", { onclick: () => this.close() }, "Close"))),
+      h("p", { class: "exline" }, S[i].text), out);
+    document.body.append(box);
+    const show = d => {
+      const g = (Array.isArray(d.grammar) ? d.grammar : []).filter(x => x && x.form), part = (title, body) => body ? [h("h4", {}, title), body] : [];
+      out.replaceChildren(...[
+        ...part("In English", d.english && h("p", {}, d.english)),
+        ...part("In simpler Japanese", d.paraphrase && h("p", { class: "jp" }, d.paraphrase)),
+        ...part("How it is built", d.structure && h("p", {}, d.structure)),
+        ...part("Grammar", g.length && h("ul", {}, g.map(x => h("li", {}, h("b", {}, x.form), x.level ? h("em", {}, x.level) : null, " ", x.note || "")))),
+        ...part("Spoken forms", d.spoken && h("p", {}, d.spoken)),
+        ...part("Easy to misread", d.tricky && h("p", {}, d.tricky))]);
+      again.hidden = false;
+    };
+    const run = async () => {
+      again.hidden = true;
+      if (this.cache.has(id)) return show(this.cache.get(id));
+      if (!this.key()) { out.replaceChildren(h("p", { class: "note" }, "No Claude API key is saved in the ereader on this device. Add it in the ereader's 設定 (AI（Claude APIキー）), then hold the line again.")); return; }
+      out.replaceChildren(h("p", { class: "note" }, "Asking Claude…"));
+      try { const d = await this.ask(item, S, i); this.cache.set(id, d); if (this.box === box) show(d); }
+      catch (e) { if (this.box === box) { out.replaceChildren(h("p", { class: "note err" }, "Could not get an explanation: " + String(e.message || e))); again.hidden = false; } }
+    };
+    run();
+  },
+};
+
 function mountPlayer(container, item, hooks = {}) {
   const S = splitLines(item.sentences, cfg.lineLen);
   const holder = h("div", {}), video = h("div", { class: "video" }, holder);
   const nowline = h("div", { class: "nowline" }, h("span", { class: "none" }, item.title, h("br"),
     "Tap the video to play or pause it. Tap a line below to jump to it."));
   const lines = h("div", { class: "lines", style: "font-size:" + (LIST_SIZES[cfg.listSize] || LIST_SIZES.large) });
-  const rows = S.map((s, i) => h("div", { class: "ln", onclick: () => { jump(i); } }, h("span", { class: "tm" }, clock(s.t0)), h("span", {}, s.text)));
+  // Tap a line to jump to it. Hold it (or right-click) for the menu: explain it with Claude, or copy it.
+  const rows = S.map((s, i) => holdFor(h("div", { class: "ln", onclick: () => { jump(i); } }, h("span", { class: "tm" }, clock(s.t0)), h("span", {}, s.text)),
+    () => [["Explain with Claude", () => explain(i)], ["Copy this line", () => { try { navigator.clipboard.writeText(s.text).then(() => flash("Copied"), () => flash("Could not copy")); } catch { flash("Could not copy"); } }]]));
   lines.append(...rows);
+  function explain(i) {
+    try { if (playing) player.pauseVideo(); } catch {}
+    Explain.open(item, S, i);
+  }
 
   let player = {}, ready = false, playing = false, everPlayed = false, cur = -1, loop = null, shown = null, pin = null, sheet = null, follow = true, lastScroll = 0;
   const seen = { t: 0, at: 0 };                    // the last time the player reported, and when it did
@@ -588,28 +694,44 @@ function mountPlayer(container, item, hooks = {}) {
   const bBigger = h("button", { class: "az", "aria-label": "larger current line", title: "Larger current line", onclick: () => resize(0.15) }, "A+");
   function resize(by) {
     cfg.nowScale = Math.round(Math.max(NOW_MIN, Math.min(NOW_MAX, (+cfg.nowScale || 1) + by)) * 100) / 100; if (by) saveCfg();
-    nowline.style.setProperty("--now", cfg.nowScale); bSmaller.disabled = cfg.nowScale <= NOW_MIN; bBigger.disabled = cfg.nowScale >= NOW_MAX;
+    nowline.style.setProperty("--nowsize", cfg.nowScale); bSmaller.disabled = cfg.nowScale <= NOW_MIN; bBigger.disabled = cfg.nowScale >= NOW_MAX;
   }
   resize(0);
+  // The control rows on the left, a divider, and one large play / pause button on the right, as tall as the rows together.
+  const bPlay = h("button", { class: "bigplay", "aria-label": "Play", title: "Play or pause (space bar)", onclick: () => toggle() }, h("i", { class: "ic" }));
   const controls = h("div", { class: "controls" },
-    // no Play or previous/next-line buttons: the video itself is tapped to play and pause, and a line is tapped to jump to it (keys: space, left, right)
-    h("button", { "aria-label": "replay line", title: "Replay this line", onclick: () => jump(Math.max(0, cur)) }, "↺"), bLoop, sel, bFuri, bSmaller, bBigger,
-    item.text_from === "uploader" || /^The uploader/.test(item.engine || "")
-      ? h("span", { class: "badge good", title: item.engine || "" }, "CC: the uploader's own captions") : null,
-    hooks.extra || null);
+    h("div", { class: "cmain" },
+      h("button", { "aria-label": "replay line", title: "Replay this line", onclick: () => jump(Math.max(0, cur)) }, "↺"), bLoop, sel, bFuri, bSmaller, bBigger,
+      item.text_from === "uploader" || /^The uploader/.test(item.engine || "")
+        ? h("span", { class: "badge good", title: item.engine || "" }, "CC: the uploader's own captions") : null,
+      hooks.extra || null),
+    h("div", { class: "cdiv" }), bPlay);
   const grid = h("div", { class: "player" }, video, nowline, controls, lines);
   container.replaceChildren(grid);
   lines.addEventListener("pointerdown", () => { follow = false; lastScroll = performance.now(); });
   lines.addEventListener("wheel", () => { follow = false; lastScroll = performance.now(); }, { passive: true });
 
   pauseCurrent = () => { try { player.pauseVideo(); } catch {} };
+  // YouTube draws its own captions over the picture when the viewer's YouTube account has them on. The lines here make them
+  // redundant, so they are switched off (Settings can leave them to YouTube). YouTube has no documented "off": the captions part
+  // of its player is unloaded and its track cleared each time the player says its parts changed or starts playing.
+  let ccTries = 0;
+  function hideCC() {
+    if (cfg.ytCaptions || ccTries > 12) return;
+    ccTries++;
+    try { player.unloadModule("captions"); } catch {}
+    try { player.unloadModule("cc"); } catch {}
+    try { player.setOption("captions", "track", {}); } catch {}
+  }
   player = new YT.Player(holder, {
     videoId: item.youtube, width: "100%", height: "100%",
-    playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, start: Math.floor(hooks.start || 0) },
+    playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, start: Math.floor(hooks.start || 0), ...(cfg.ytCaptions ? {} : { cc_load_policy: 3 }) },
     events: {
-      onReady: () => { ready = true; player.setPlaybackRate(cfg.rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
+      onReady: () => { ready = true; hideCC(); player.setPlaybackRate(cfg.rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
       onPlaybackRateChange: e => tookRate(e.data),
-      onStateChange: e => { const was = playing; playing = e.data === 1; if (playing) everPlayed = true;
+      onApiChange: () => hideCC(),
+      onStateChange: e => { const was = playing; playing = e.data === 1; if (playing) { everPlayed = true; hideCC(); }
+        bPlay.classList.toggle("playing", playing); bPlay.setAttribute("aria-label", playing ? "Pause" : "Play");
         seen.at = 0; if (was && !playing) report(true);
         if (e.data === 0 && hooks.onEnded && loop == null) hooks.onEnded(); },
       onError: e => { nowline.replaceChildren(h("span", { class: "none err" }, [101, 150].includes(e.data)
@@ -731,7 +853,7 @@ function mountPlayer(container, item, hooks = {}) {
   };
   document.addEventListener("keydown", keys);
   window.__k2 = { get cur() { return cur; }, get playing() { return playing; }, captionTime, S, Dict };   // for automated checks
-  return () => { report(true); cancelAnimationFrame(raf); closeSheet(false); document.removeEventListener("keydown", keys);
+  return () => { report(true); cancelAnimationFrame(raf); closeSheet(false); Explain.close(); document.removeEventListener("keydown", keys);
     document.removeEventListener("click", outside); try { player.destroy(); } catch {} if (hooks.onLeave) hooks.onLeave(); };
 }
 
@@ -1593,6 +1715,19 @@ const Lists = {
     if (changed) this.save(d);
     return changed;
   },
+  // Watched videos sit at the bottom of a playlist: the unwatched keep their order above them. A video marked just now goes to
+  // the very end; marks that arrived another way (another device, an earlier version) are put in line when a list is opened.
+  settle(justWatched) {
+    const d = this.all(), pos = Progress.all(), seen = v => !!(pos[v] && pos[v].w); let changed = false;
+    for (const l of Object.values(d.lists)) {
+      if (l.gone || !Array.isArray(l.items)) continue;
+      const items = justWatched && l.items.includes(justWatched) ? l.items.filter(v => v !== justWatched).concat(justWatched) : l.items;
+      const next = items.filter(v => !seen(v)).concat(items.filter(seen));
+      if (next.join() !== l.items.join()) { l.items = next; l.at = Date.now(); changed = true; }
+    }
+    if (changed) this.save(d);
+    return changed;
+  },
   // the playlist a video was opened from, so the player can offer the previous and next one
   ctx: null,
   setCtx(id) { this.ctx = id || ""; try { id ? sessionStorage.setItem("kikitori2.inList", id) : sessionStorage.removeItem("kikitori2.inList"); } catch {} },
@@ -1610,7 +1745,7 @@ async function showList(id) {
   catch (e) { if (e.message === "no-token") return showSettings("Connect the library first."); box.replaceChildren(h("p", { class: "note err" }, String(e.message || e))); return; }
   if (location.hash !== "#/list/" + id) return;      // the user moved on while it loaded
   const items = byAdded(index.items), byId = new Map(items.map(it => [it.id, it]));
-  Lists.autoFile(items);
+  Lists.autoFile(items); Lists.settle();
   const first = Lists.get(id);
   let picking = !!first && !first.items.some(v => byId.has(v)), renaming = false, armed = 0, filter = "", linking = false;
   const channels = [...new Set(items.map(it => it.channel || "Other"))].sort((a, b) => a.localeCompare(b, "ja"));
@@ -1672,7 +1807,7 @@ async function showList(id) {
     const rows = h("div", { class: "prows" }, vids.map((it, i) => { let seen = Progress.watched(it.id);
       const task = { title: it.title, hash: "#/play/" + it.id, youtube: it.youtube, thumb: thumb(it) };
       const held = () => [["Add to today's tasks", () => taskAdd(task, 0)], ["Add to tomorrow's tasks", () => taskAdd(task, 1)],
-        [seen ? "Mark unwatched" : "Mark watched", () => { seen = !seen; Progress.setWatched(it.id, seen); row.classList.toggle("seen", seen); }]];
+        [seen ? "Mark unwatched" : "Mark watched", () => { seen = !seen; Progress.setWatched(it.id, seen); if (seen) Lists.settle(it.id); draw(); }]];
       const row = h("div", { class: "prow" + (seen ? " seen" : ""), "data-id": it.id },
         h("span", { class: "grab", "aria-label": "Drag to move", title: "Drag to move", onpointerdown: e => drag(e, row) }, "≡"),
         h("span", { class: "num" }, String(i + 1)),
@@ -1698,7 +1833,7 @@ async function showList(id) {
     box.replaceChildren(...[head, tools,
       linked.length && !linking ? h("p", { class: "note", style: "margin:.5rem 0 0" }, "New videos from " + linked.join(", ") + " are added automatically.") : null, linker,
       vids.length ? rows : h("p", { class: "note" }, "This playlist is empty. Add videos from the library below."),
-      vids.length > 1 ? h("p", { class: "note" }, "Drag ≡ or use the arrows to change the order. The order is the same on all your devices.") : null, picker].filter(Boolean));
+      vids.length > 1 ? h("p", { class: "note" }, "Drag ≡ or use the arrows to change the order. A video marked watched goes to the bottom. The order is the same on all your devices.") : null, picker].filter(Boolean));
   }
   draw();
 }
@@ -1757,7 +1892,7 @@ async function showLibrary(folder) {
     const makeCard = it => { let seen = Progress.watched(it.id);
       const task = { title: it.title, hash: "#/play/" + it.id, youtube: it.youtube, thumb: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg` };
       const card = holdFor(cardOf(it, seen), () => [["Add to today's tasks", () => taskAdd(task, 0)], ["Add to tomorrow's tasks", () => taskAdd(task, 1)],
-        [seen ? "Mark unwatched" : "Mark watched", () => { seen = !seen; Progress.setWatched(it.id, seen); card.classList.toggle("seen", seen); }]]);
+        [seen ? "Mark unwatched" : "Mark watched", () => { seen = !seen; Progress.setWatched(it.id, seen); card.classList.toggle("seen", seen); if (seen) Lists.settle(it.id); }]]);
       return card; };
     const cardOf = (it, seen) => h("button", { class: "card" + (seen ? " seen" : ""), onclick: () => { Lists.setCtx(""); location.hash = "#/play/" + it.id; } },
       h("img", { src: `https://i.ytimg.com/vi/${it.youtube}/mqdefault.jpg`, alt: "", loading: "lazy", draggable: "false" }),
@@ -1768,7 +1903,7 @@ async function showLibrary(folder) {
         Progress.get(it.id) ? h("span", { class: "badge" }, "at " + clock(Progress.get(it.id) * 1000)) : null));
     const items = byAdded(index.items);
     // A video that is in one of my playlists is filed: it is left out of the videos below the playlists, unless "show them" is on.
-    Lists.autoFile(items);
+    Lists.autoFile(items); Lists.settle();
     const mine = Lists.live(), filed = new Set(mine.flatMap(l => l.items)), nFiled = items.filter(it => filed.has(it.id)).length;
     const loose = () => cfg.libFiled ? items : items.filter(it => !filed.has(it.id));
     const grouped = () => { const g = new Map();     // channel -> its videos; Map keeps the order of first appearance, so the newest addition's channel comes first
@@ -1905,6 +2040,9 @@ function showSettings(msg) {
     (() => { const sl = h("select", { "aria-label": "line length", onchange: () => { cfg.lineLen = sl.value; saveCfg(); } },
       [["short", "Short (up to about 26 characters)"], ["medium", "Medium (up to about 36)"], ["long", "Long (up to about 50)"], ["off", "Whole sentences, as made"]]
         .map(([v, t]) => h("option", { value: v, selected: v === cfg.lineLen ? "" : null }, t))); return sl; })(),
+    h("label", {}, "YouTube's own captions on the picture. Off keeps the picture clear; the lines under the video are not affected."),
+    (() => { const sl = h("select", { "aria-label": "youtube captions", onchange: () => { cfg.ytCaptions = sl.value === "yt"; saveCfg(); } },
+      [["off", "Off"], ["yt", "Leave it to YouTube"]].map(([v, t]) => h("option", { value: v, selected: (cfg.ytCaptions ? "yt" : "off") === v ? "" : null }, t))); return sl; })(),
     h("label", {}, "Text size of the line list under the video."),
     (() => { const sl = h("select", { "aria-label": "list text size", onchange: () => { cfg.listSize = sl.value; saveCfg(); } },
       [["normal", "Normal"], ["large", "Large"], ["larger", "Larger"], ["largest", "Largest"]]
