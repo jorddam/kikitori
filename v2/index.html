@@ -156,7 +156,7 @@
   .player { display: grid; height: 100%; grid-template-rows: auto auto auto minmax(6rem, 1fr); }
   .video { background: #000; width: 100%; max-height: 46vh; aspect-ratio: 16/9; margin: 0 auto; }
   .video > div, .video iframe { width: 100%; height: 100%; display: block; border: 0; }
-  .nowline { padding: 1rem 1rem .5rem; min-height: 5.4rem; font-size: calc(1.35rem * var(--nowsize, 1)); line-height: 2.1; text-align: center; }   /* --nowsize: the size chosen with the A buttons */
+  .nowline { padding: 1rem 1rem .5rem; min-height: calc(4.4em + 1.5rem); display: flex; flex-direction: column; justify-content: center; font-size: calc(1.35rem * var(--nowsize, 1)); line-height: 2.1; text-align: center; }   /* --nowsize: the size chosen with the A buttons. Room for two rows at any size (2 × line-height, a little extra for furigana, + padding), so a line that wraps does not push the controls down; a one-row line sits in the middle */
   .nowline .w { cursor: pointer; border-radius: .2rem; }
   .nowline .w.said { color: var(--said); }
   .nowline .w.pick { background: #3a3320; }
@@ -656,8 +656,17 @@ Fields:
 function mountPlayer(container, item, hooks = {}) {
   const S = splitLines(item.sentences, cfg.lineLen);
   const holder = h("div", {}), video = h("div", { class: "video" }, holder);
-  const nowline = h("div", { class: "nowline" }, h("span", { class: "none" }, item.title, h("br"),
-    "Tap the video to play or pause it. Tap a line below to jump to it."));
+  const nowline = h("div", { class: "nowline" }, h("div", {}, h("span", { class: "none" }, item.title, h("br"),
+    "Tap the video to play or pause it. Tap a line below to jump to it.")));
+  // The stylesheet keeps room for two rows. A line that still needs more (a long line at a large size) makes the space grow once,
+  // and it stays that tall for the rest of the video, so the controls move at most once. A new size or a new width starts over.
+  let nowFloor = 0, nowFloorW = 0;
+  function holdHeight(reset) {
+    const w = nowline.clientWidth;
+    if (reset || w !== nowFloorW) { nowFloor = 0; nowFloorW = w; nowline.style.minHeight = ""; }
+    const ht = nowline.offsetHeight;
+    if (ht > nowFloor) { nowFloor = ht; nowline.style.minHeight = ht + "px"; }
+  }
   const lines = h("div", { class: "lines", style: "font-size:" + (LIST_SIZES[cfg.listSize] || LIST_SIZES.large) });
   // Tap a line to jump to it. Hold it (or right-click) for the menu: explain it with Claude, or copy it.
   const rows = S.map((s, i) => holdFor(h("div", { class: "ln", onclick: () => { jump(i); } }, h("span", { class: "tm" }, clock(s.t0)), h("span", {}, s.text)),
@@ -695,6 +704,7 @@ function mountPlayer(container, item, hooks = {}) {
   function resize(by) {
     cfg.nowScale = Math.round(Math.max(NOW_MIN, Math.min(NOW_MAX, (+cfg.nowScale || 1) + by)) * 100) / 100; if (by) saveCfg();
     nowline.style.setProperty("--nowsize", cfg.nowScale); bSmaller.disabled = cfg.nowScale <= NOW_MIN; bBigger.disabled = cfg.nowScale >= NOW_MAX;
+    if (by) holdHeight(true);
   }
   resize(0);
   // The control rows on the left, a divider, and one large play / pause button on the right, as tall as the rows together.
@@ -734,8 +744,8 @@ function mountPlayer(container, item, hooks = {}) {
         bPlay.classList.toggle("playing", playing); bPlay.setAttribute("aria-label", playing ? "Pause" : "Play");
         seen.at = 0; if (was && !playing) report(true);
         if (e.data === 0 && hooks.onEnded && loop == null) hooks.onEnded(); },
-      onError: e => { nowline.replaceChildren(h("span", { class: "none err" }, [101, 150].includes(e.data)
-        ? "This video's owner does not allow it to be played inside other sites." : "YouTube could not play this video (error " + e.data + ").")); },
+      onError: e => { nowline.replaceChildren(h("div", {}, h("span", { class: "none err" }, [101, 150].includes(e.data)
+        ? "This video's owner does not allow it to be played inside other sites." : "YouTube could not play this video (error " + e.data + ")."))); },
     },
   });
 
@@ -781,7 +791,8 @@ function mountPlayer(container, item, hooks = {}) {
       if (q < text.length) piece(q, text.length);
     } else { let q = 0; for (const [w] of s.w) { const at = text.indexOf(w, q); if (at < 0) continue; if (at > q) piece(q, at); piece(at, at + w.length); q = at + w.length; }
       if (q < text.length) piece(q, text.length); }
-    nowline.replaceChildren(...spans);
+    nowline.replaceChildren(h("div", {}, ...spans));
+    holdHeight(false);
     shown = { i, spans, analysed: !!A, furi: cfg.furi };
   }
   function lookUp(word, spans) {
