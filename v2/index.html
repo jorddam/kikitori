@@ -238,8 +238,9 @@ addEventListener("message", e => { if (e.origin === location.origin && e.data ==
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 // leadMs: how much earlier than a line's start a jump lands. iPad and iPhone restart their sound after every
 // jump and lose a fixed sliver of it, so they start early by default; a desktop browser does not need it.
-const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 350 : 0, rate: 1,
+const cfg = Object.assign({ owner: "jorddam", repo: "kikitori-library", dir: "v2", offsetMs: 0, leadMs: IS_IOS ? 350 : 0, rates: {},
                             furi: "unknown", dictBase: "/gyokan/", lineLen: "medium", libOrder: "folders", listSize: "large" }, LS.get("kikitori2.settings", {}));
+delete cfg.rate;   // one speed for every video, before speeds were kept per channel (rates); not carried over: each channel starts at 1×
 function saveCfg() { LS.set("kikitori2.settings", cfg); }
 const DEVICE = LS.get("kikitori2.device", null) || (() => { const d = (IS_IOS ? "ios-" : "pc-") + Math.random().toString(36).slice(2, 7); LS.set("kikitori2.device", d); return d; })();
 
@@ -681,14 +682,18 @@ function mountPlayer(container, item, hooks = {}) {
   const seen = { t: 0, at: 0 };                    // the last time the player reported, and when it did
 
   const bLoop = h("button", { onclick: () => { loop = loop == null ? Math.max(0, cur) : null; bLoop.classList.toggle("on", loop != null); } }, "Loop line");
-  // Speed in steps of 5% below normal speed, where it matters for listening. The player reports the speed it really took
+  // Speed in steps of 5% below normal speed, where it matters for listening. Each channel keeps its own speed on this device
+  // (videos without a channel share one, as on the library's "Other" shelf); a channel never set plays at 1×. The player reports the speed it really took
   // (onPlaybackRateChange); if that is not the one asked for, the menu shows the real one and the highlighting follows it.
   const RATES = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.1, 1.25, 1.5, 1.75, 2];
-  let realRate = cfg.rate;
+  const chKey = item.channel || "Other";
+  if (!cfg.rates || typeof cfg.rates !== "object") cfg.rates = {};
+  let rate = +cfg.rates[chKey] > 0 ? +cfg.rates[chKey] : 1, realRate = rate;
   const rateOption = r => h("option", { value: r }, r + "×");
-  const sel = h("select", { "aria-label": "speed", onchange: () => { cfg.rate = +sel.value; realRate = cfg.rate; saveCfg(); if (player.setPlaybackRate) player.setPlaybackRate(cfg.rate); } },
-    [...new Set([...RATES, cfg.rate])].sort((a, b) => a - b).map(rateOption));
-  sel.value = String(cfg.rate);
+  const sel = h("select", { "aria-label": "speed for this channel", title: "Speed for " + (item.channel || "videos without a channel") + " (kept for the channel)",
+    onchange: () => { rate = realRate = +sel.value; if (rate === 1) delete cfg.rates[chKey]; else cfg.rates[chKey] = rate; saveCfg(); if (player.setPlaybackRate) player.setPlaybackRate(rate); } },
+    [...new Set([...RATES, rate])].sort((a, b) => a - b).map(rateOption));
+  sel.value = String(rate);
   const tookRate = r => {
     if (!(r > 0)) return;
     realRate = r;
@@ -737,7 +742,7 @@ function mountPlayer(container, item, hooks = {}) {
     videoId: item.youtube, width: "100%", height: "100%",
     playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, start: Math.floor(hooks.start || 0), ...(cfg.ytCaptions ? {} : { cc_load_policy: 3 }) },
     events: {
-      onReady: () => { ready = true; hideCC(); player.setPlaybackRate(cfg.rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
+      onReady: () => { ready = true; hideCC(); player.setPlaybackRate(rate); if (/[?&]mute=1/.test(location.search)) player.mute(); },
       onPlaybackRateChange: e => tookRate(e.data),
       onApiChange: () => hideCC(),
       onStateChange: e => { const was = playing; playing = e.data === 1; if (playing) { everPlayed = true; hideCC(); }
